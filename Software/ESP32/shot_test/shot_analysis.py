@@ -11,7 +11,8 @@ A = 130.0 / math.sqrt(2)                      # proefframe: diagonaal 260
 MICS = {"N": (-A, A), "E": (A, A), "S": (A, -A), "W": (-A, -A)}
 Z = 13.0                                      # kaart -> hart van de kapsels
 WINDOW = 65.0                                 # halve opening van het frame
-QUIET_US = 1500.0                             # zo lang stil = een nieuw geluid
+GAP_US = 400.0                                # langere stilte dan dit = een nieuwe reeks
+MIN_PULSES = 8
 SPREAD_US = 1100.0                            # langer kan één geluid niet over het frame doen
 # Zit één microfoon e mm fout, dan is de afwijking e/4: goed = tot 6 mm, matig = tot 16 mm,
 # een overgeslagen golf (30 mm of meer) wordt afgekeurd.
@@ -22,35 +23,43 @@ def speed(temp_c):
     return (331.3 + 0.606 * temp_c) / 1000.0  # mm per microseconde
 
 
-def bursts(changes, before):
-    """Per microfoon de momenten waarop hij na stilte omslaat, plus alle omslagen."""
-    out, edges = {}, {}
+def pulses(changes, before):
+    """Per microfoon het begin van elke puls (uitgang weg van zijn ruststand)."""
+    out = {}
     for bit, name in enumerate(NAMES):
-        idle, level, last, starts, times = before >> bit & 1, before >> bit & 1, -1e9, [], []
+        idle = level = before >> bit & 1
+        out[name] = []
         for t, state in changes:
             new = state >> bit & 1
-            if new == level:
-                continue
-            if new != idle and t - last > QUIET_US:
-                starts.append(t)
-            level, last = new, t
-            times.append(t)
-        out[name], edges[name] = starts, times
-    return out, edges
+            if new != level and new != idle:
+                out[name].append(t)
+            level = new
+    return out
+
+
+def bursts(starts):
+    """Dichte reeksen pulsen: [(begin, aantal)]. De knal van de buks geeft hier alleen losse pulsen,
+    de inslag een aaneengesloten reeks van honderden (gemeten 27 december 2026)."""
+    runs = []
+    for t in starts:
+        if runs and t - runs[-1][-1] <= GAP_US:
+            runs[-1].append(t)
+        else:
+            runs.append([t])
+    return [(r[0], len(r)) for r in runs if len(r) >= MIN_PULSES]
 
 
 def sounds(changes, before):
-    """Groepeert de omslagen tot geluiden: [{'t':…, 'mics':{naam: tijd}, 'edges': aantal}]."""
-    starts, edges = bursts(changes, before)
+    """Groepeert de reeksen tot geluiden: [{'t':…, 'mics':{naam: tijd}, 'edges': aantal pulsen}]."""
+    p = pulses(changes, before)
     found = []
-    for t, name in sorted((t, n) for n in NAMES for t in starts[n]):
-        if found and t - found[-1]["t"] <= SPREAD_US and name not in found[-1]["mics"]:
-            found[-1]["mics"][name] = t
-        elif not found or t - found[-1]["t"] > SPREAD_US:
-            found.append({"t": t, "mics": {name: t}})
-    for i, s in enumerate(found):
-        end = found[i + 1]["t"] if i + 1 < len(found) else 1e12
-        s["edges"] = sum(s["t"] <= e < end for n in NAMES for e in edges[n])
+    for t, name, count in sorted((t, n, c) for n in NAMES for t, c in bursts(p[n])):
+        if found and t - found[-1]["t"] <= SPREAD_US:
+            if name not in found[-1]["mics"]:
+                found[-1]["mics"][name] = t
+            found[-1]["edges"] += count
+        else:
+            found.append({"t": t, "mics": {name: t}, "edges": count})
     return found
 
 
@@ -85,7 +94,8 @@ def judge(changes, before, temp_c=5.0):
     found = sounds(changes, before)
     full = [s for s in found if len(s["mics"]) == 4]
     r = {"sounds": [{"t_ms": round(s["t"] / 1000, 2), "mics": "".join(n for n in NAMES if n in s["mics"]),
-                     "edges": s["edges"]} for s in found]}
+                     "edges": s["edges"]} for s in found],
+         "heard": "".join(n for n in NAMES if pulses(changes, before)[n])}
     if not full:
         heard = {n for s in found for n in s["mics"]}
         r.update(status="noise" if len(heard) <= 1 else "bad", missing="".join(n for n in NAMES if n not in heard),

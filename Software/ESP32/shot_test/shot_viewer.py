@@ -52,7 +52,7 @@ def handle(changes, before):
     log("shot", card=state["card"], ignored=ignored, result=r, before=before, changes=changes)
     first = "NESW"[next(b for b in range(4) if (changes[0][1] ^ before) >> b & 1)]
     with lock:
-        state["heard"] = {"first": first, "all": "".join(sorted({m for q in r["sounds"] for m in q["mics"]}))}
+        state["heard"] = {"first": first, "all": r["heard"]}
         if ignored or r["status"] == "noise":
             state["ignored"] += 1
             return
