@@ -1,0 +1,110 @@
+"""Beoordeelt één opname van shot_test.ino: welk geluid is de inslag, waar was hij, klopt de meting?
+
+Vier microfoons geven drie tijdverschillen, de plek heeft er twee nodig. De derde is de controle:
+waar het schot ook valt, bij een goede meting passen alle vier de afstanden op één punt.
+Assen: van voren gezien, x naar rechts, y omhoog, mm vanaf het hart van het frame.
+"""
+import math
+
+NAMES = "NESW"
+A = 130.0 / math.sqrt(2)                      # proefframe: diagonaal 260
+MICS = {"N": (-A, A), "E": (A, A), "S": (A, -A), "W": (-A, -A)}
+Z = 13.0                                      # kaart -> hart van de kapsels
+WINDOW = 65.0                                 # halve opening van het frame
+QUIET_US = 1500.0                             # zo lang stil = een nieuw geluid
+SPREAD_US = 1100.0                            # langer kan één geluid niet over het frame doen
+# Zit één microfoon e mm fout, dan is de afwijking e/4: goed = tot 6 mm, matig = tot 16 mm,
+# een overgeslagen golf (30 mm of meer) wordt afgekeurd.
+GOOD_MM, FAIR_MM = 1.5, 4.0
+
+
+def speed(temp_c):
+    return (331.3 + 0.606 * temp_c) / 1000.0  # mm per microseconde
+
+
+def bursts(changes, before):
+    """Per microfoon de momenten waarop hij na stilte omslaat, plus alle omslagen."""
+    out, edges = {}, {}
+    for bit, name in enumerate(NAMES):
+        idle, level, last, starts, times = before >> bit & 1, before >> bit & 1, -1e9, [], []
+        for t, state in changes:
+            new = state >> bit & 1
+            if new == level:
+                continue
+            if new != idle and t - last > QUIET_US:
+                starts.append(t)
+            level, last = new, t
+            times.append(t)
+        out[name], edges[name] = starts, times
+    return out, edges
+
+
+def sounds(changes, before):
+    """Groepeert de omslagen tot geluiden: [{'t':…, 'mics':{naam: tijd}, 'edges': aantal}]."""
+    starts, edges = bursts(changes, before)
+    found = []
+    for t, name in sorted((t, n) for n in NAMES for t in starts[n]):
+        if found and t - found[-1]["t"] <= SPREAD_US and name not in found[-1]["mics"]:
+            found[-1]["mics"][name] = t
+        elif not found or t - found[-1]["t"] > SPREAD_US:
+            found.append({"t": t, "mics": {name: t}})
+    for i, s in enumerate(found):
+        end = found[i + 1]["t"] if i + 1 < len(found) else 1e12
+        s["edges"] = sum(s["t"] <= e < end for n in NAMES for e in edges[n])
+    return found
+
+
+def ranges(x, y):
+    return [math.sqrt((x - MICS[n][0]) ** 2 + (y - MICS[n][1]) ** 2 + Z * Z) for n in NAMES]
+
+
+def locate(times, c):
+    """Kleinste kwadraten: plek (x, y) en de resterende afwijking per microfoon in mm (rms)."""
+    d = [times[n] * c for n in NAMES]
+
+    def cost(x, y):
+        e = [a - b for a, b in zip(d, ranges(x, y))]
+        m = sum(e) / 4
+        return sum((v - m) ** 2 for v in e)
+
+    x, y, step = 0.0, 0.0, 64.0
+    best = cost(x, y)
+    while step > 0.01:
+        options = [(cost(x + i * step, y + j * step), x + i * step, y + j * step)
+                   for i in (-1, 0, 1) for j in (-1, 0, 1)]
+        b, bx, by = min(options)
+        if b < best - 1e-12 and max(abs(bx), abs(by)) < 400:
+            best, x, y = b, bx, by
+        else:
+            step /= 2
+    return x, y, math.sqrt(best / 4)
+
+
+def judge(changes, before, temp_c=5.0):
+    c = speed(temp_c)
+    found = sounds(changes, before)
+    full = [s for s in found if len(s["mics"]) == 4]
+    r = {"sounds": [{"t_ms": round(s["t"] / 1000, 2), "mics": "".join(n for n in NAMES if n in s["mics"]),
+                     "edges": s["edges"]} for s in found]}
+    if not full:
+        heard = {n for s in found for n in s["mics"]}
+        r.update(status="noise" if len(heard) <= 1 else "bad", missing="".join(n for n in NAMES if n not in heard),
+                 reason="niet alle vier de microfoons hoorden hetzelfde geluid")
+        return r
+    for s in full:                              # elk volledig geluid doorrekenen; het luidste telt
+        s["fit"] = locate(s["mics"], c)
+    hit = max(full, key=lambda s: s["edges"])
+    x, y, res = hit["fit"]
+    r.update(x=round(x, 1), y=round(y, 1), residual=round(res, 2), t_ms=round(hit["t"] / 1000, 2),
+             times={n: round(hit["mics"][n] - hit["t"], 2) for n in NAMES}, missing="",
+             candidates=[{"t_ms": round(s["t"] / 1000, 2), "x": round(s["fit"][0], 1), "y": round(s["fit"][1], 1),
+                          "residual": round(s["fit"][2], 2), "edges": s["edges"]} for s in full])
+    if max(abs(x), abs(y)) > WINDOW + 10:
+        r.update(status="bad", reason="berekende plek ligt buiten de opening")
+    elif res <= GOOD_MM:
+        r.update(status="good", reason="de vier microfoons zijn het eens")
+    elif res <= FAIR_MM:
+        r.update(status="fair", reason="de microfoons wijken wat van elkaar af")
+    else:
+        r.update(status="bad", reason="de microfoons spreken elkaar tegen")
+    return r

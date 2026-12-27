@@ -1,0 +1,48 @@
+<!doctype html><html lang="nl"><meta charset="utf-8"><title>Schotscherm</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{height:100vh;overflow:hidden;font-family:-apple-system,Helvetica,Arial,sans-serif;color:#fff;background:#20354f;display:grid;grid-template-columns:1fr min(48vw,88vh);grid-template-rows:1fr auto;gap:0 2vw;padding:2vh 2vw}
+body.good{background:#0b7a35}body.fair{background:#c25e00}body.bad{background:#c0151f}body.off{background:#000}
+#main{display:flex;flex-direction:column;justify-content:center;min-width:0}
+#num{font-size:min(44vh,26vw);line-height:.9;font-weight:800;font-variant-numeric:tabular-nums}
+#word{font-size:min(15vh,7.5vw);font-weight:800;line-height:1.1}
+#pos{font-size:min(10vh,5vw);font-weight:700;line-height:1.2;min-height:1.2em}
+#why{font-size:min(4vh,2.2vw);margin-top:1vh}
+svg{width:100%;height:100%;align-self:center}
+#foot span{white-space:nowrap}#foot{grid-column:1/3;display:flex;gap:2vw;align-items:center;font-size:min(3.2vh,1.6vw);padding-top:1vh}
+#ready{padding:.2em .8em;border-radius:.4em;background:#fff;color:#111;font-weight:700}
+button{font:inherit;padding:.2em .8em;border-radius:.4em;border:2px solid #fff;background:none;color:#fff;margin-left:auto}
+</style>
+<div id="main"><div id="num">–</div><div id="word">Wachten</div><div id="pos"></div><div id="why"></div></div>
+<svg id="t" viewBox="-70 -70 140 140"></svg>
+<div id="foot"><span id="ready"></span><span id="count"></span><button id="card">Nieuwe kaart (N)</button></div>
+<script>
+const $=i=>document.getElementById(i),W={good:'GOED',fair:'MATIG',bad:'AFGEKEURD'},C={good:'#0b7a35',fair:'#c25e00',bad:'#c0151f'};
+const side=(v,p,n)=>{v=Math.round(v);return v?Math.abs(v)+' '+(v>0?p:n):''};
+const newCard=()=>fetch('/card',{method:'POST'});
+$('card').onclick=newCard;addEventListener('keydown',e=>{if(e.key==='n'&&!e.repeat)newCard()});
+function draw(s){
+ let h='<rect x="-70" y="-70" width="140" height="140" fill="#f4f1e6"/>';
+ for(const r of [60,50,40,30,20,10])h+=`<circle r="${r}" fill="none" stroke="#999" stroke-width=".5"/>`;
+ h+='<path d="M-65 0H65M0 -65V65" stroke="#999" stroke-width=".5"/>';
+ const list=s.shots.filter(q=>q.card===s.card&&q.x!==undefined);
+ list.forEach((q,i)=>{const last=i===list.length-1,x=Math.max(-66,Math.min(66,q.x)),y=Math.max(-66,Math.min(66,-q.y));
+  h+=`<circle cx="${x}" cy="${y}" r="${last?6.5:4.5}" fill="${C[q.status]}" stroke="${last?'#000':'#fff'}" stroke-width=".8"/><text x="${x}" y="${y+(last?2.3:1.6)}" font-size="${last?6.5:4.6}" text-anchor="middle" fill="#fff" font-weight="700">${q.n}</text>`});
+ $('t').innerHTML=h}
+async function tick(){
+ let s;try{s=await(await fetch('/state')).json()}catch{document.body.className='off';$('word').textContent='Programma gestopt';return}
+ const q=s.last,on=s.alive;
+ document.body.className=!on?'off':q&&q.card===s.card?q.status:'';
+ if(!on){$('num').textContent='!';$('word').textContent='Geen bord';$('pos').textContent='';$('why').textContent='USB: '+s.board}
+ else if(!q||q.card!==s.card){$('num').textContent=s.shots.length+1;$('word').textContent='Schiet maar';$('pos').textContent='';$('why').textContent='Wacht op schot '+(s.shots.length+1)}
+ else{$('num').textContent=q.n;$('word').textContent=W[q.status];
+  $('pos').textContent=q.x===undefined?'mist '+(q.missing||'?'):[side(q.x,'rechts','links'),side(q.y,'hoog','laag')].filter(Boolean).join(', ')||'midden';
+  $('why').textContent=q.reason+(q.residual===undefined?'':' (afwijking '+q.residual.toFixed(1)+' mm)')+(q.sounds.length>1?', '+q.sounds.length+' geluiden':'')}
+ $('ready').textContent=!on?'Niet klaar':s.ready&&!s.speaking?'Klaar voor het volgende schot':'Even wachten';
+ const n=k=>s.shots.filter(q=>q.status===k).length;
+ $('count').textContent=`Kaart ${s.card} · ${n('good')} goed, ${n('fair')} matig, ${n('bad')} afgekeurd · ${s.ignored} ruis`;
+ const D={N:'noord',E:'oost',S:'zuid',W:'west'},stuck=[...'NESW'].filter((k,i)=>parseInt(s.idle,16)>>i&1).map(k=>D[k]);
+ $('count').textContent+=stuck.length?' · LET OP: '+stuck.join(', ')+' staat vast aan':s.heard?' · eerst gehoord: '+D[s.heard.first]:'';
+ draw(s)}
+setInterval(tick,250);tick();
+</script></html>

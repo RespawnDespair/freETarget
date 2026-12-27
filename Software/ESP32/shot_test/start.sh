@@ -1,0 +1,13 @@
+#!/bin/zsh
+# Wacht op het bord, zet shot_test erop en start het schotscherm. Extra opties gaan naar shot_viewer.py.
+cd "${0:A:h}"
+print "Wachten op het bord (COM-poort)..."
+while true; do
+  ports=(/dev/cu.usbmodem*(N) /dev/cu.usbserial*(N) /dev/cu.wchusbserial*(N))
+  (( $#ports )) && break
+  sleep 1
+done
+sleep 1
+arduino-cli compile --fqbn esp32:esp32:esp32s3 . | tail -2 &&
+arduino-cli upload --fqbn esp32:esp32:esp32s3 -p $ports[1] . | tail -2 || { print "FLASHEN MISLUKT"; exit 1; }
+exec uv run -q --with pyserial python shot_viewer.py "$@"
