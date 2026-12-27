@@ -13,12 +13,12 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from shot_analysis import judge
+from shot_analysis import judge, pulses
 
 HERE = Path(__file__).resolve().parent
 lock = threading.Lock()
 state = {"board": "zoeken", "ready": False, "last_seen": 0.0, "shots": [], "last": None, "ignored": 0, "card": 1,
-         "heard": None, "idle": "0"}
+         "heard": None, "idle": "0", "check": None, "mapping": "NESW"}
 speech = queue.Queue()
 quiet_until = 0.0
 args = None
@@ -28,6 +28,53 @@ log_file = None
 def log(kind, **data):
     with open(log_file, "a") as f:
         f.write(json.dumps({"time": time.strftime("%H:%M:%S"), "kind": kind, **data}) + "\n")
+
+
+CORNERS = ("N", "linksboven"), ("E", "rechtsboven"), ("S", "rechtsonder"), ("W", "linksonder")
+MAP_FILE = HERE / "logs" / "mapping.json"      # welke pin (volgorde GPIO 4 5 6 7) op welke hoek zit
+mapping = {"pins": "NESW"}
+
+
+def remap(value):
+    return sum(1 << "NESW".index(corner) for pin, corner in enumerate(mapping["pins"]) if value >> pin & 1)
+
+
+def ask():
+    c = state["check"]
+    speech.put(f"Tik drie keer op de microfoon {CORNERS[c['step']][1]}.")
+
+
+def start_check():
+    with lock:
+        state["check"] = {"step": 0, "taps": [], "found": [], "text": CORNERS[0][1]}
+    log("check_start")
+    ask()
+
+
+def check_tap(changes, before):
+    """Zoekt per hoek de pin die er het meest van hoort; drie keer dezelfde op rij is raak."""
+    c = state["check"]
+    p = pulses(changes, before)                 # hier nog in pinvolgorde, dus zonder remap
+    pin = max(range(4), key=lambda i: (len(p["NESW"[i]]), -(p["NESW"[i]] or [1e9])[0]))
+    log("check_tap", step=c["step"], pin=pin, pulses={k: len(v) for k, v in p.items()}, first={k: v[0] for k, v in p.items() if v})
+    c["taps"] = [t for t in c["taps"] if t == pin] + [pin]
+    if len(c["taps"]) < 3:
+        return
+    c["found"].append(pin)
+    c.update(step=c["step"] + 1, taps=[])
+    if c["step"] < 4:
+        c["text"] = CORNERS[c["step"]][1]
+        ask()
+        return
+    found, state["check"] = c["found"], None
+    if len(set(found)) == 4:
+        mapping["pins"] = "".join("NESW"[found.index(pin)] for pin in range(4))
+        MAP_FILE.write_text(json.dumps(mapping))
+        state["mapping"] = mapping["pins"]
+        speech.put("Controle klaar. " + ("Alle microfoons zitten goed." if mapping["pins"] == "NESW" else "De verwisseling is rechtgezet.") + " Je kunt schieten.")
+    else:
+        speech.put("Controle mislukt. Een microfoon was twee keer de hardste. Probeer het opnieuw.")
+    log("check_done", found=found, mapping=mapping["pins"])
 
 
 def speaker():
@@ -47,9 +94,15 @@ def side(v, pos, neg):
 
 def handle(changes, before):
     now = time.time()
+    if state["check"]:
+        if now >= quiet_until and speech.empty():
+            check_tap(changes, before)
+        return
+    raw, raw_before = changes, before
+    changes, before = [(t, remap(v)) for t, v in changes], remap(before)
     r = judge(changes, before, args.temp)
     ignored = now < quiet_until and not args.demo
-    log("shot", card=state["card"], ignored=ignored, result=r, before=before, changes=changes)
+    log("shot", card=state["card"], ignored=ignored, result=r, mapping=mapping["pins"], before=raw_before, changes=raw)
     first = "NESW"[next(b for b in range(4) if (changes[0][1] ^ before) >> b & 1)]
     with lock:
         state["heard"] = {"first": first, "all": r["heard"]}
@@ -146,6 +199,8 @@ class Web(BaseHTTPRequestHandler):
                 state["card"] += 1
                 log("card", card=state["card"])
             speech.put(f"Kaart {state['card']}")
+        elif self.path == "/check":
+            start_check()
         self.send(b"{}", "application/json")
 
 
@@ -159,7 +214,10 @@ if __name__ == "__main__":
     args = p.parse_args()
     Path(args.log).mkdir(parents=True, exist_ok=True)
     log_file = Path(args.log) / time.strftime("shots_%Y%m%d_%H%M%S.jsonl")
-    log("start", temp=args.temp, demo=args.demo)
+    if MAP_FILE.exists():
+        mapping.update(json.loads(MAP_FILE.read_text()))
+        state["mapping"] = mapping["pins"]
+    log("start", mapping=mapping["pins"], temp=args.temp, demo=args.demo)
     threading.Thread(target=speaker, daemon=True).start()
     threading.Thread(target=demo if args.demo else reader, daemon=True).start()
     print("http://localhost:%d  log: %s" % (args.port, log_file), flush=True)
