@@ -1,6 +1,6 @@
 """Schotscherm voor shot_test.ino: leest het bord, beoordeelt elk schot, toont en zegt de uitslag.
 
-uv run --with pyserial python shot_viewer.py [--temp 5] [--demo] [--log map]
+uv run --with pyserial python shot_viewer.py [--temp 5] [--first] [--demo] [--log map]
 Daarna http://localhost:8010 openen. Elk schot komt onbewerkt in het logbestand (.jsonl).
 """
 import argparse
@@ -13,7 +13,7 @@ import time
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 
-from shot_analysis import judge, pulses
+from shot_analysis import judge, judge_first, pulses
 
 HERE = Path(__file__).resolve().parent
 lock = threading.Lock()
@@ -100,7 +100,7 @@ def handle(changes, before):
         return
     raw, raw_before = changes, before
     changes, before = [(t, remap(v)) for t, v in changes], remap(before)
-    r = judge(changes, before, args.temp)
+    r = (judge_first if args.first else judge)(changes, before, args.temp)
     ignored = now < quiet_until and not args.demo
     log("shot", card=state["card"], ignored=ignored, result=r, mapping=mapping["pins"], before=raw_before, changes=raw)
     first = "NESW"[next(b for b in range(4) if (changes[0][1] ^ before) >> b & 1)]
@@ -116,6 +116,8 @@ def handle(changes, before):
         state["last"] = r
     word = {"good": "goed", "fair": "matig", "bad": "afgekeurd"}[r["status"]]
     where = ", ".join(w for w in (side(r.get("x", 0), "rechts", "links"), side(r.get("y", 0), "hoog", "laag")) if w)
+    if r.get("early_ms"):
+        word = "te gevoelig"
     speech.put(f"Schot {r['n']}, {word}. " + ((where or "midden") if r["status"] != "bad" else ""))
     print(r["n"], r["status"], r.get("x"), r.get("y"), r.get("residual"), r["sounds"], flush=True)
 
@@ -207,6 +209,7 @@ class Web(BaseHTTPRequestHandler):
 if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("--temp", type=float, default=5.0, help="buitentemperatuur in graden C")
+    p.add_argument("--first", action="store_true", help="het eerste geluid is het schot, zoals de minimalist")
     p.add_argument("--demo", action="store_true")
     p.add_argument("--audio", help="naam van de luidspreker, zie say -a '?'")
     p.add_argument("--log", default=str(HERE / "logs"))
@@ -217,7 +220,7 @@ if __name__ == "__main__":
     if MAP_FILE.exists():
         mapping.update(json.loads(MAP_FILE.read_text()))
         state["mapping"] = mapping["pins"]
-    log("start", mapping=mapping["pins"], temp=args.temp, demo=args.demo)
+    log("start", mapping=mapping["pins"], temp=args.temp, first=args.first, demo=args.demo)
     threading.Thread(target=speaker, daemon=True).start()
     threading.Thread(target=demo if args.demo else reader, daemon=True).start()
     print("http://localhost:%d  log: %s" % (args.port, log_file), flush=True)

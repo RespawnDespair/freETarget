@@ -1,6 +1,6 @@
 """python3 -m unittest test_shot_analysis"""
 import unittest
-from shot_analysis import MICS, NAMES, judge, ranges, speed
+from shot_analysis import MICS, NAMES, judge, judge_first, ranges, speed
 
 
 def recording(events, chatter=20):
@@ -53,6 +53,25 @@ class T(unittest.TestCase):
     def test_idle_high(self):
         rec = [(t, s ^ 15) for t, s in recording([(0, hit(-20, 5))])]
         self.assertAlmostEqual(judge(rec, 15)["x"], -20, delta=0.3)
+
+    def test_first_sound_is_the_shot(self):
+        r = judge_first(recording([(0, hit(30, 20), 3)]), 0)       # ook met maar een paar pulsen
+        self.assertEqual((r["status"], r["early_ms"]), ("good", None))
+        self.assertAlmostEqual(r["x"], 30, delta=0.3)
+        self.assertAlmostEqual(r["y"], 20, delta=0.3)
+
+    def test_first_sound_reports_the_rifle(self):
+        for muzzle in ({n: 0 for n in NAMES}, {"E": 0}):           # knal op alle vier, of op een
+            r = judge_first(recording([(0, muzzle, 2), (6000, hit(30, 20), 40)]), 0)
+            self.assertEqual(r["status"], "bad")
+            self.assertAlmostEqual(r["early_ms"], 6.0, delta=0.5)
+            self.assertIn("te gevoelig", r["reason"])
+
+    def test_first_sound_missing_and_noise(self):
+        d = hit(10, 10); d.pop("W")
+        r = judge_first(recording([(0, d)]), 0)
+        self.assertEqual((r["status"], r["missing"]), ("bad", "W"))
+        self.assertEqual(judge_first(recording([(0, {"S": 0})]), 0)["status"], "noise")
 
 
 if __name__ == "__main__":

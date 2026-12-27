@@ -109,12 +109,40 @@ def judge(changes, before, temp_c=5.0):
              times={n: round(hit["mics"][n] - hit["t"], 2) for n in NAMES}, missing="",
              candidates=[{"t_ms": round(s["t"] / 1000, 2), "x": round(s["fit"][0], 1), "y": round(s["fit"][1], 1),
                           "residual": round(s["fit"][2], 2), "edges": s["edges"]} for s in full])
+    r.update(verdict(x, y, res))
+    return r
+
+
+def verdict(x, y, res):
     if max(abs(x), abs(y)) > WINDOW + 10:
-        r.update(status="bad", reason="berekende plek ligt buiten de opening")
-    elif res <= GOOD_MM:
-        r.update(status="good", reason="de vier microfoons zijn het eens")
-    elif res <= FAIR_MM:
-        r.update(status="fair", reason="de microfoons wijken wat van elkaar af")
+        return {"status": "bad", "reason": "berekende plek ligt buiten de opening"}
+    if res <= GOOD_MM:
+        return {"status": "good", "reason": "de vier microfoons zijn het eens"}
+    if res <= FAIR_MM:
+        return {"status": "fair", "reason": "de microfoons wijken wat van elkaar af"}
+    return {"status": "bad", "reason": "de microfoons spreken elkaar tegen"}
+
+
+def judge_first(changes, before, temp_c=5.0):
+    """Zoals de minimalist: de eerste flank per microfoon is het schot, er wordt niet gekozen.
+    Meldt met early_ms als er een geluid aan het hardste voorafging: dan staan de potmeters te gevoelig."""
+    p = pulses(changes, before)
+    start = min((v[0] for v in p.values() if v), default=0.0)
+    times = {n: p[n][0] for n in NAMES if p[n] and p[n][0] - start <= SPREAD_US}
+    found = sounds(changes, before)
+    loud = max(found, key=lambda s: s["edges"], default=None)
+    early = loud["t"] - start if loud else 0.0
+    r = {"sounds": [{"t_ms": round(s["t"] / 1000, 2), "mics": "".join(n for n in NAMES if n in s["mics"]),
+                     "edges": s["edges"]} for s in found],
+         "heard": "".join(n for n in NAMES if p[n]), "missing": "".join(n for n in NAMES if n not in times),
+         "times": {n: round(t - start, 2) for n, t in times.items()},
+         "early_ms": round(early / 1000, 2) if early > SPREAD_US else None}
+    if len(times) == 4:
+        x, y, res = locate(times, speed(temp_c))
+        r.update(x=round(x, 1), y=round(y, 1), residual=round(res, 2), **verdict(x, y, res))
     else:
-        r.update(status="bad", reason="de microfoons spreken elkaar tegen")
+        r.update(status="noise" if len(r["heard"]) <= 1 else "bad",
+                 reason="niet alle vier de microfoons hoorden het eerste geluid")
+    if r["early_ms"] and r["status"] != "noise":
+        r.update(status="bad", reason=f"te gevoelig: {r['early_ms']:.1f} ms voor het hardste geluid ging er al iets af".replace(".", ",", 1))
     return r
