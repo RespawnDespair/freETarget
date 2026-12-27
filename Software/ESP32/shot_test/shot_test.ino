@@ -30,6 +30,7 @@
 #define SLICE_MS     20                 // Interrupts are off this long while waiting
 #define QUIET_MS     300                // Arm again after this long without a change
 #define MAX_CHANGES  6000
+#define HOLD_US      20                 // Back to idle only after this long without a pulse
 
 static uint32_t change_time[MAX_CHANGES];
 static uint8_t  change_state[MAX_CHANGES];
@@ -45,12 +46,18 @@ static inline __attribute__((always_inline)) uint32_t read_state(void)
  * Wait up to SLICE_MS for a change. When one comes, record everything for
  * RECORD_MS. Returns the number of changes. Must stay well below the 300 ms
  * interrupt watchdog.
+ *
+ * The LM393 has no hysteresis: around its threshold the output chatters at
+ * more than 1 MHz, which filled the buffer within 15 ms. An output therefore
+ * counts as active from its first pulse until it was idle for HOLD_US. The
+ * leading edge, the one that matters, is not delayed by this.
  */
-static int IRAM_ATTR record(uint32_t before, uint32_t slice, uint32_t length)
+static int IRAM_ATTR record(uint32_t before, uint32_t slice, uint32_t length, uint32_t hold)
 {
   int      n = 0;
   uint32_t state = before;
   uint32_t now, start;
+  uint32_t pulse[4] = { 0, 0, 0, 0 };   // Last time each output was active
 
   portENTER_CRITICAL(&mux);
   start = esp_cpu_get_cycle_count();
@@ -58,6 +65,23 @@ static int IRAM_ATTR record(uint32_t before, uint32_t slice, uint32_t length)
   {
     uint32_t next = read_state();
     now = esp_cpu_get_cycle_count();
+    if ( (next != before) || (state != before) )
+    {
+      uint32_t active = next ^ before;
+      uint32_t held   = state ^ before;
+      for (int i = 0; i != 4; i++)
+      {
+        if ( active & (1u << i) )
+        {
+          pulse[i] = now;
+        }
+        else if ( (held & (1u << i)) && ((now - pulse[i]) < hold) )
+        {
+          active |= 1u << i;
+        }
+      }
+      next = active ^ before;
+    }
     if ( next != state )
     {
       if ( n == 0 )
@@ -125,7 +149,7 @@ void loop(void)
       Serial.printf("READY %lX\r\n", (unsigned long)before);
       last_ready = millis();
     }
-    n = record(before, SLICE_MS * 1000 * mhz, RECORD_MS * 1000 * mhz);
+    n = record(before, SLICE_MS * 1000 * mhz, RECORD_MS * 1000 * mhz, HOLD_US * mhz);
   }
 
   shot_number++;
