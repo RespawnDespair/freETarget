@@ -1,6 +1,7 @@
 // Draws a card with its shots, and lets fingers zoom and move it.
 // A view: size of the card in mm, width on the screen in px, zoom, and the card position in the middle of the screen.
 import { labelPlace } from './figures.js';
+import { loadPhoto, photoNow } from './photos.js';
 
 const SVG = 'http://www.w3.org/2000/svg';
 const MAX_ZOOM = 8;
@@ -48,18 +49,18 @@ const el = svgNode;
 const PAPER = '#fdfdfb', INK = '#16181a', LAST = '#ff6a13', EARLIER = '#1f8fff';
 
 // A figure: grey, so the colours of the shots stand out on it.
-function drawFigure(t, mm, numbers) {
+function drawFigure(t, mm, numbers, photo) {
   const xy = (_, i) => i % 2 === 0, line = Math.max(0.25, 0.8 * mm);
-  const out = [el('polygon', { points: t.outline.map((v, i) => (xy(v, i) ? t.x + v : -t.y - v)).join(' '), fill: '#c3c9cc', 'fill-rule': 'evenodd', stroke: INK, 'stroke-width': line, 'stroke-linejoin': 'round' })];
-  if (numbers) {
+  const out = [el('polygon', { points: t.outline.map((v, i) => (xy(v, i) ? t.x + v : -t.y - v)).join(' '), fill: photo ? 'none' : '#c3c9cc', 'fill-rule': 'evenodd', stroke: INK, 'stroke-width': line, ...(photo && { 'stroke-opacity': 0.55 }), 'stroke-linejoin': 'round' })];
+  if (numbers && !photo) {
     const p = labelPlace(t.outline), size = Math.min(5, Math.max(2, p.room * 1.1));
     out.push(el('text', { x: t.x + p.x, y: -t.y - p.y + size * 0.36, 'font-size': size, 'text-anchor': 'middle', fill: INK, opacity: 0.75 }, t.points));
   }
   return out;
 }
 
-function drawTarget(t, mm, numbers) {
-  if (t.outline) return drawFigure(t, mm, numbers);
+function drawTarget(t, mm, numbers, photo) {
+  if (t.outline) return drawFigure(t, mm, numbers, photo);
   const line = Math.max(0.25, 0.6 * mm);        // still visible in a small picture
   const out = [];
   const rings = [...t.rings].sort((a, b) => b.diameter - a.diameter);
@@ -80,12 +81,20 @@ function drawTarget(t, mm, numbers) {
   return out;
 }
 
-export function drawCard(svg, card, shots, { calibre, zoom = 1, px = 360, labels }) {
+const newest = new WeakMap();
+
+// over: the photo is already there, underneath; only what lies on it is drawn.
+export function drawCard(svg, card, shots, options) {
+  const { calibre, zoom = 1, px = 360, labels, over = false } = options, turn = {};
+  const id = card.photo && card.targets.every((x) => x.outline) ? card.photo : 0, photo = id ? photoNow(id) : null;
+  newest.set(svg, turn);
+  if (id && photo === undefined) loadPhoto(id).then((url) => { if (url && newest.get(svg) === turn) drawCard(svg, card, shots, options); });       // the figures until then
   const w = card.width, h = card.height, mm = w / px / zoom;       // mm: one screen pixel
   const shown = shots.filter((s) => !s.removed && s.outcome !== 'none');
   const last = shots.filter((s) => !s.removed).at(-1);              // may be one without a position: then nothing is highlighted
   const names = labels ?? (shown.length <= 10 || zoom > 1.5);
-  const nodes = [el('rect', { x: -w / 2, y: -h / 2, width: w, height: h, fill: PAPER }), ...card.targets.flatMap((t) => drawTarget(t, mm, px >= 200))];
+  const nodes = [...(over ? [] : [el('rect', { x: -w / 2, y: -h / 2, width: w, height: h, fill: PAPER })]), ...(photo && !over ? [el('image', { href: photo, x: -w / 2, y: -h / 2, width: w, height: h, preserveAspectRatio: 'none' })] : []),
+    ...(photo && px < 200 ? [] : card.targets.flatMap((t) => drawTarget(t, mm, px >= 200, photo)))];
   for (const s of shown) {
     const colour = s === last ? LAST : EARLIER, sure = s.outcome !== 'uncertain' || s.counted;
     nodes.push(el('circle', { cx: s.x, cy: -s.y, r: calibre / 2, fill: sure ? colour : PAPER, 'fill-opacity': sure ? 0.92 : 0.6,

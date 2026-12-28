@@ -161,6 +161,38 @@ std::string Target::own_cards() const
   return out + "]";
 }
 
+std::vector<uint32_t> Target::photos_in_use() const
+{
+  std::vector<uint32_t> ids;
+  for (const CardFile& c : cards_)
+  {
+    JsonDocument d;
+    if ( c.own && !deserializeJson(d, c.json) && d["photo"].is<uint32_t>() )
+    {
+      ids.push_back(d["photo"]);
+    }
+  }
+  return ids;
+}
+
+std::string Target::add_photo(const std::string& jpeg)
+{
+  if ( (jpeg.size() > 100000) || (jpeg.compare(0, 3, "\xff\xd8\xff") != 0) )
+  {
+    return R"({"ok":false,"error":"bad_photo"})";
+  }
+  // Phones remember photos by number, and two targets can have the same address: so each target starts somewhere else.
+  uint32_t id = store_.add_photo(jpeg, cards_rev_ % 1000000000, photos_in_use());
+  return id ? "{\"ok\":true,\"id\":" + std::to_string(id) + "}" : R"({"ok":false,"error":"storage"})";
+}
+
+std::string Target::photo(uint32_t id)
+{
+  std::string s;
+  store_.photo_get(id, s);
+  return s;
+}
+
 // card_add, card_edit or card_remove. Returns what went wrong; then nothing has changed.
 const char* Target::change_own_cards(const std::string& what, const std::string& id, const std::string& card)
 {
@@ -330,6 +362,19 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
     serializeJson(d["card"], card);
     error = change_own_cards(what, d["id"] | "", card);
   }
+  else if ( what == "photo_remove" )
+  {
+    uint32_t              id = d["id"] | 0u;
+    std::vector<uint32_t> used = photos_in_use();
+    if ( std::find(used.begin(), used.end(), id) != used.end() )
+    {
+      error = "card_in_use";
+    }
+    else if ( !store_.photo_delete(id) )
+    {
+      error = "unknown_photo";
+    }
+  }
   else if ( what == "session" )
   {
     std::vector<Place> places;
@@ -453,7 +498,7 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
   {
     error = text(e);
   }
-  const char* const saved_already[] = {"new_card", "shooter_remove", "session", "card_add", "card_edit", "card_remove", "set", "margins", "history_delete", "time", "start", "stop", "test"};
+  const char* const saved_already[] = {"new_card", "shooter_remove", "session", "card_add", "card_edit", "card_remove", "photo_remove", "set", "margins", "history_delete", "time", "start", "stop", "test"};
   if ( !error && std::none_of(std::begin(saved_already), std::end(saved_already), [&](const char* s) { return what == s; }) )
   {
     error = save_session() ? nullptr : "storage";

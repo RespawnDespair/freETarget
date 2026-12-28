@@ -244,6 +244,33 @@ TEST(cards_with_figures)
   CHECK(json(t.state())["shooters"][0]["card"]["id"] == "own-1");
 }
 
+TEST(card_with_a_photo)
+{
+  Folder f;
+  std::string jpeg = std::string("\xff\xd8\xff\xe0", 4) + std::string(3000, '\0') + "x", text;
+  uint32_t id;
+  {
+    Store st(f.path); Target t(st, CARDS, 1);
+    CHECK(json(t.add_photo("no picture"))["error"] == "bad_photo" && json(t.add_photo(jpeg + std::string(100000, 'x')))["error"] == "bad_photo");
+    JsonDocument d = json(t.add_photo(jpeg));
+    id = d["id"];
+    CHECK(d["ok"] == true && id > 0 && t.photo(id) == jpeg && t.photo(id + 1).empty());
+    std::string with = ",\"photo\":" + std::to_string(id);
+    CHECK(act(t, add_card(own_card("Planes", figure("[0,0,5,0,0,5]") + with))) == "ok" && json(t.own_cards())[0]["photo"] == id);
+    CHECK(act(t, add_card(own_card("Text", figure("[0,0,5,0,0,5]") + ",\"photo\":\"data:\""))) == "ok" && json(t.own_cards())[1]["photo"].isNull());
+    CHECK(act(t, "{\"do\":\"photo_remove\",\"id\":" + std::to_string(id) + "}") == "card_in_use" && !t.photo(id).empty());
+    for (int i = 0; i != 45; i++) CHECK(json(t.add_photo(jpeg))["ok"] == true);
+    CHECK(t.photo(id) == jpeg);                                          // in use: never makes room for another
+  }
+  Store st(f.path); Target t(st, CARDS, 1);
+  t.load();
+  CHECK(json(t.own_cards())[0]["photo"] == id && t.photo(id) == jpeg);
+  for (int i = 0; i != 45; i++) t.add_photo(jpeg);
+  CHECK(t.photo(id) == jpeg);
+  CHECK(act(t, R"({"do":"card_remove","id":"own-1"})") == "ok" && act(t, "{\"do\":\"photo_remove\",\"id\":" + std::to_string(id) + "}") == "ok" && t.photo(id).empty());
+  CHECK(act(t, R"({"do":"photo_remove","id":5})") == "unknown_photo");
+}
+
 TEST(cards_that_make_no_sense)
 {
   Folder f; Store st(f.path); Target t(st, CARDS, 1);

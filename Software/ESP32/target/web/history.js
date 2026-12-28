@@ -1,6 +1,7 @@
 // Finished cards: newest first, and one of them large, to look at or to save as a picture.
 import { act, ask } from './api.js';
 import { createCardView, drawCard } from './card_view.js';
+import { loadPhoto, openImage } from './photos.js';
 import { evaluate } from './scoring.js';
 import { shotList } from './shoot.js';
 import { weaponDetail } from './weapons.js';
@@ -9,19 +10,21 @@ import { button, confirm, date, dialog, h, lang, shotCount, t, toast } from './u
 const PAGE = 20;
 const score = (c) => evaluate({ ...c, dx: c.dx, dy: c.dy });
 
-function pictureOf(app, c) {
+async function pictureOf(app, c) {
+  const url = c.card.photo ? await loadPhoto(c.card.photo) : null, photo = url && await openImage(url);
   const r = score(c), W = 1080, H = Math.round((W * r.card.height) / r.card.width), svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
   svg.setAttribute('viewBox', `${-r.card.width / 2} ${-r.card.height / 2} ${r.card.width} ${r.card.height}`);
   svg.setAttribute('width', W);
   svg.setAttribute('height', H);
   svg.setAttribute('font-family', 'system-ui, sans-serif');
-  drawCard(svg, r.card, r.shots, { calibre: c.calibre, px: W / 2.4, labels: true });
+  drawCard(svg, r.card, r.shots, { calibre: c.calibre, px: W / 2.4, labels: true, over: !!photo });
   return new Promise((done, fail) => {
     const image = new Image();
     image.onload = () => {
       const canvas = h('canvas', { width: W, height: H + 200 }), g = canvas.getContext('2d');
       g.fillStyle = '#ffffff';
       g.fillRect(0, 0, W, H + 200);
+      if (photo) g.drawImage(photo, 0, 0, W, H);                      // not inside the drawing: some phones leave it out there
       g.drawImage(image, 0, 0, W, H);
       g.fillStyle = '#16181a';
       g.font = '700 58px system-ui, sans-serif';

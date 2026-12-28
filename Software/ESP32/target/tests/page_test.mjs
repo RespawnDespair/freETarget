@@ -235,7 +235,7 @@ try {
       shape([[20, 20], [60, 20], [60, 30], [30, 30], [30, 60], [20, 60]]); g.beginPath(); g.arc(70 + 4 * 95, 90 + 4 * 90, 60, 0, 7); g.fill();
       g.fillStyle = '#111'; g.font = '20px sans-serif'; g.fillText('5', 445, 455); const l = g.createLinearGradient(0, 0, 700, 0); l.addColorStop(0, 'rgb(0 0 0 / 0)'); l.addColorStop(1, 'rgb(0 0 0 / 0.4)'); g.fillStyle = l; g.fillRect(0, 0, 700, 800);
       const file = new File([await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9))], 'card.jpg');
-      HTMLInputElement.prototype.click = function () { if (this.type !== 'file') return HTMLElement.prototype.click.call(this); const d = new DataTransfer(); d.items.add(file); this.files = d.files; this.dispatchEvent(new Event('change')); }; })()`);
+      HTMLInputElement.prototype.click = function () { if (this.type !== 'file') return HTMLElement.prototype.click.call(this); const d = new DataTransfer(); d.items.add(window.nextFile ?? file); this.files = d.files; this.dispatchEvent(new Event('change')); }; })()`);
     const mouse = async (points) => { for (const [i, [x, y]] of points.entries()) await a.send('Input.dispatchMouseEvent', { type: i === 0 ? 'mousePressed' : 'mouseMoved', x, y, button: 'left', buttons: 1, clickCount: 1 });
       const [x, y] = points.at(-1); await a.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); };
     const box = (find) => a.run(`(() => { const e = document.querySelector('${find}'); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; })()`);
@@ -245,6 +245,9 @@ try {
 
     await a.tap('Settings'); await a.tap('Card types'); await a.tap('Add a card with figures'); await a.text('Choose a photo first');
     await a.tap('Choose or take a photo'); await a.text('Fill in the size of the paper first'); await set('width', '140'); await set('height', '140'); await set('name', 'Planes');
+    const next = (name, bytes) => a.run(`window.nextFile = ${name ? `new File([Uint8Array.from(atob('${Buffer.from(bytes).toString('base64')}'), (c) => c.charCodeAt(0))], '${name}')` : 'null'}`);
+    await next('IMG_1.jpg', '\0\0\0\x24ftypheic0000'); await a.tap('Choose or take a photo'); await a.text('This is a HEIC photo'); await a.picture('photo-heic');
+    await next('cloud.jpg', ''); await a.tap('Choose or take a photo'); await a.text('still in the cloud'); await next();
     await a.tap('Choose or take a photo'); await a.text('Put the four circles'); await corners();
     { const p = await box('.photo svg'), at = { x: p.x + 0.1 * p.w, y: p.y + (90 / 800) * p.h, button: 'left', clickCount: 1 }; await a.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at }); await a.picture('photo-corners', true); await a.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at }); }
     await a.tap('Corners are right'); await a.text('Tap a figure');
@@ -258,13 +261,27 @@ try {
     await a.tap('Save'); await a.text('Saved'); await a.text('Planes');
     let c = (await own()).at(-1); assert.deepEqual(c.targets.map((x) => x.points), [7, 5]);
     assert.ok(Math.abs(c.targets[1].x - 25) < 0.6 && Math.abs(c.targets[1].y + 20) < 0.6 && Math.abs(Math.max(...c.targets[1].outline) - 15) < 0.6, JSON.stringify(c.targets[1]));
-    await a.run(`document.querySelector('[data-key="${c.id}"]').click()`); await a.tap('Change'); await a.text('For new figures, choose a photo first'); await set('points1', '6'); await a.tap('Save'); await a.text('Saved');
+    await a.run(`document.querySelector('[data-key="${c.id}"]').click()`); await a.tap('Change'); await a.text('Tap a figure'); await a.until(`!!document.querySelector('.example image')`, 'its own photo'); await a.picture('figures-again', true); await set('points1', '6'); await a.tap('Save'); await a.text('Saved');
     c = (await own()).at(-1); assert.deepEqual(c.targets.map((x) => x.points), [7, 6]);
+    const size = (await target.ask(`photo ${c.photo}`)).length / 2; assert.ok(c.photo > 0 && size > 2000 && size < 60000, `photo ${c.photo} of ${size} bytes`);
+    await a.until(`!!document.querySelector('[data-key="${c.id}"] image')`, 'the photo in the list'); await a.run('scrollTo(0, 0)'); await a.picture('cards-photo', true);
+    // away as a file and back again: the photo goes along
+    await a.run(`(() => { const make = URL.createObjectURL; URL.createObjectURL = (b) => { if (b.type === 'application/json') b.text().then((x) => { window.saved = x; }); return make.call(URL, b); }; })()`);
+    await a.run(`document.querySelector('[data-key="${c.id}"]').getAttribute('aria-expanded') === 'true' || document.querySelector('[data-key="${c.id}"]').click()`); await a.tap('Save as a file'); await a.until('!!window.saved');
+    const text = await a.run('window.saved'); assert.match(JSON.parse(text).photo, /^data:image\/jpeg;base64,/); assert.equal(JSON.parse(text).id, undefined);
+    await next('friend.json', text.replaceAll('Planes', 'Friend')); await a.tap('Read a card from a file'); await a.text('Friend'); await next();
+    const f = (await own()).at(-1); assert.ok(f.photo > c.photo && f.name.en === 'Friend' && f.targets.length === 2);
     // the same photo under a ring card
     await a.tap('Add a ring card'); await a.run(`document.querySelector('details').open = true`); await set('width', '140'); await set('height', '140'); await a.tap('Choose or take a photo'); await a.text('Put the four circles'); await corners(); await a.tap('Corners are right');
     await a.until(`!!document.querySelector('.example image')`); await a.picture('ring-photo', true); await a.tap('Back');
     await a.tap('Back'); await a.run(`document.querySelector('[data-key="change_card"]').click()`); await a.tap('Planes'); await a.until(`document.querySelector('[data-key="change_card"]').innerText.includes('Planes')`);
-    await shot(25, -20); await a.until(`document.querySelector('.score .last')?.innerText === '6'`); assert.ok((await a.run(`document.querySelector('.score').innerText`)).match(/\n6\s*2 shots/), 'the shot in the hollow of the L counts for nothing'); await a.picture('figures-shot'); await a.tap('Anna carries on');
+    await shot(25, -20); await a.until(`document.querySelector('.score .last')?.innerText === '6'`); assert.ok((await a.run(`document.querySelector('.score').innerText`)).match(/\n6\s*2 shots/), 'the shot in the hollow of the L counts for nothing'); await a.until(`!!document.querySelector('svg.card image')`, 'the photo while shooting'); await a.picture('figures-shot'); await a.tap('Anna carries on');
+    // an old card and the picture of it that goes to the phone have the photo too
+    await a.tap('New card'); await a.until(`!!document.querySelector('dialog')`); await a.run(`[...document.querySelectorAll('dialog button')].find((b) => b.innerText.includes('Planes') || b.classList.contains('main')).click()`);
+    await a.tap('History'); await a.until(`!!document.querySelector('.cards button')`); await a.run(`document.querySelector('.cards button').click()`); await a.until(`!!document.querySelector('dialog svg.card image')`, 'the photo with an old card');
+    await a.tap('Save to phone'); await a.until(`document.querySelector('dialog img')?.naturalWidth === 1080`);
+    const colour = await a.run(`(() => { const c = document.createElement('canvas'); c.width = 1080; c.height = 1280; const g = c.getContext('2d'); g.drawImage(document.querySelector('dialog img'), 0, 0); return [...g.getImageData(25 / 140 * 1080, 25 / 140 * 1080, 1, 1).data]; })()`);
+    assert.ok(colour[0] > 150 && colour[1] < 110, `red of the photo, not ${colour}`); await a.picture('old-card-photo'); await a.tap('Close'); await a.tap('Back');
     await a.run(`document.querySelector('[data-key="change_card"]').click()`); await a.run(`document.querySelector('dialog [data-key="air-rifle-10m"]').click()`); await sleep(200);
   });
   await step('new session', async () => {

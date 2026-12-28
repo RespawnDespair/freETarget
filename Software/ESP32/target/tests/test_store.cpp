@@ -191,6 +191,33 @@ TEST(recordings_limit)
   fs::remove_all(dir);
 }
 
+TEST(photos)
+{
+  std::string dir = folder(), all, text;
+  for (int i = 0; i != 5000; i++) all += (char)(i * 7);                  // every byte there is, also 0
+  uint32_t first;
+  {
+    Store st(dir, 3, 3, 3);
+    first = st.add_photo(all, 700, {});
+    CHECK(first == 701 && st.photo_get(first, text) && text == all);     // starts where it is told, so two targets differ
+    CHECK(st.add_photo("b", 5, {}) == 702 && st.add_photo("c", 5, {}) == 703);
+    CHECK(st.add_photo("d", 5, {701}) == 704);                           // full: the oldest that is not in use goes
+    CHECK(st.photo_get(701, text) && !st.photo_get(702, text) && st.photo_get(703, text));
+  }
+  Store st(dir, 3, 3, 3);
+  CHECK(st.photo_get(704, text) && text == "d" && st.photo_delete(703) && !st.photo_delete(703) && !st.photo_get(703, text));
+  CHECK(st.add_photo("e", 5, {701, 704}) == 705 && st.photo_delete(705) && Store(dir, 3, 3, 3).add_photo("e", 5, {}) == 706);     // a phone may remember 705
+  Store again(dir, 3, 3, 3);
+  CHECK(again.photo_delete(701) && again.photo_delete(704) && again.photo_delete(706) && Store(dir, 3, 3, 3).add_photo("e", 5, {}) == 707);
+  fs::remove_all(dir);
+  fs::create_directory(dir);
+  Store full(dir, 3, 3, 3);
+  CHECK(full.add_photo("x", 700, {}) == 701 && full.add_photo("x", 5, {}) == 702 && full.add_photo("x", 5, {}) == 703 && full.add_photo("e", 5, {701, 702, 703}) == 0 && full.photo_get(701, text));
+  fs::remove_all(dir + "/photos");
+  CHECK(full.add_photo("g", 5, {}) == 0);
+  fs::remove_all(dir);
+}
+
 TEST(history_entry)
 {
   Session s = example();

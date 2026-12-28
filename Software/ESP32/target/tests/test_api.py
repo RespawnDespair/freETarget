@@ -122,6 +122,16 @@ def main():
         assert new["targets"][19]["points"] == 20 and all(abs(a - b) < 0.051 for a, b in zip(new["targets"][3]["outline"], card["targets"][3]["outline"])), new
         assert t.act("card_remove", id=new["id"]) == "ok" and json.loads(t.ask("GET", "/api/cards")[1]) == had
 
+    def photo():
+        jpeg = b"\xff\xd8\xff\xe0" + bytes(range(256)) * 234                       # 60 kB, as large as the page makes them
+        status, body, _ = t.ask("POST", "/api/photo", jpeg)
+        new = json.loads(body)
+        assert status == 200 and new["ok"], new
+        status, body, headers = t.ask("GET", f"/api/photo?id={new['id']}")
+        assert status == 200 and body == jpeg and headers["Content-Type"] == "image/jpeg" and "immutable" in headers["Cache-Control"]
+        assert t.act("photo_remove", id=new["id"]) == "ok" and t.ask("GET", f"/api/photo?id={new['id']}")[0] == 404
+        assert t.ask("POST", "/api/photo", b"no picture")[0] == 400
+
     def session():
         wanted = [{"id": x["id"], "weapon": x["weapon"], "card": x["card"]["id"]} for x in before["shooters"] if not x["away"]]
         assert t.act("session", shooters=[], magazine=0, temperature=8) == "bad_value"
@@ -178,7 +188,7 @@ def main():
         assert t.state()["settings"]["X_OFFSET"] == 2.5
 
     try:
-        for f in (state, files, buttons, shooters, weapons, cards, figures, session, settings, mics, many, too_long, app):
+        for f in (state, files, buttons, shooters, weapons, cards, figures, photo, session, settings, mics, many, too_long, app):
             check(f.__name__, f, bad)
     finally:
         t.act("set", **wanted)

@@ -68,17 +68,27 @@ static bool read_file(const std::string& path, std::string& text)
   return true;
 }
 
-Store::Store(std::string root, size_t max_history, size_t max_recordings)
-  : root_(std::move(root)), max_history_(max_history), max_recordings_(max_recordings)
+Store::Store(std::string root, size_t max_history, size_t max_recordings, size_t max_photos)
+  : root_(std::move(root)), max_history_(max_history), max_recordings_(max_recordings), max_photos_(max_photos)
 {
   mkdir((root_ + "/cards").c_str(), 0755);
   mkdir((root_ + "/shots").c_str(), 0755);
+  mkdir((root_ + "/photos").c_str(), 0755);
   history_ = scan("cards");
+  photos_ = scan("photos");
   recordings_ = scan("shots");
   std::string next;
   if ( load_text("next", next) )
   {
     next_history_ = (uint32_t)strtoul(next.c_str(), nullptr, 10);
+  }
+  if ( load_text("next_photo", next) )
+  {
+    next_photo_ = (uint32_t)strtoul(next.c_str(), nullptr, 10);
+  }
+  if ( !photos_.empty() )
+  {
+    next_photo_ = std::max(next_photo_, photos_.back() + 1);
   }
   if ( !history_.empty() )
   {
@@ -200,4 +210,43 @@ bool Store::add_recording(const std::string& text)
 bool Store::recording_get(uint32_t id, std::string& text)
 {
   return read_file(path("shots", id), text);
+}
+
+uint32_t Store::add_photo(const std::string& jpeg, uint32_t first, const std::vector<uint32_t>& keep)
+{
+  uint32_t id = next_photo_ ? next_photo_ : first + 1;
+  while ( photos_.size() >= max_photos_ )
+  {
+    auto old = std::find_if(photos_.begin(), photos_.end(), [&](uint32_t p) { return std::find(keep.begin(), keep.end(), p) == keep.end(); });
+    if ( old == photos_.end() )
+    {
+      return 0;
+    }
+    unlink(path("photos", *old).c_str());
+    photos_.erase(old);
+  }
+  if ( !save_text("next_photo", std::to_string(id + 1)) || !write_file(path("photos", id), jpeg) )
+  {
+    unlink(path("photos", id).c_str());
+    return 0;
+  }
+  photos_.push_back(id);
+  next_photo_ = id + 1;
+  return id;
+}
+
+bool Store::photo_get(uint32_t id, std::string& jpeg)
+{
+  return std::binary_search(photos_.begin(), photos_.end(), id) && read_file(path("photos", id), jpeg);
+}
+
+bool Store::photo_delete(uint32_t id)
+{
+  auto i = std::find(photos_.begin(), photos_.end(), id);
+  if ( (i == photos_.end()) || (unlink(path("photos", id).c_str()) != 0) )
+  {
+    return false;
+  }
+  photos_.erase(i);
+  return true;
 }

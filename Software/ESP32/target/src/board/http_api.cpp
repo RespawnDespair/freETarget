@@ -6,6 +6,7 @@
 #include "esp_http_server.h"
 
 #define LONGEST_REQUEST 24576             // a card with twenty targets
+#define LONGEST_PHOTO 100000
 
 static esp_err_t send_json(httpd_req_t* r, const std::string& s)
 {
@@ -42,13 +43,15 @@ static esp_err_t get_state(httpd_req_t* r)
   return send_json(r, s);
 }
 
-static esp_err_t post_action(httpd_req_t* r)
+// ESP_ERR_INVALID_SIZE: too long, and that has been answered.
+static esp_err_t receive(httpd_req_t* r, size_t most, std::string& body)
 {
-  if ( r->content_len > LONGEST_REQUEST )
+  if ( r->content_len > most )
   {
-    return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "too long");
+    httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "too long");
+    return ESP_ERR_INVALID_SIZE;
   }
-  std::string body(r->content_len, ' ');
+  body.assign(r->content_len, ' ');
   for (size_t done = 0; done != body.size(); )
   {
     int n = httpd_req_recv(r, &body[done], body.size() - done);
@@ -58,11 +61,11 @@ static esp_err_t post_action(httpd_req_t* r)
     }
     done += n;
   }
-  std::string answer;
-  {
-    Pause pause;
-    answer = target->act(body, uptime_ms());
-  }
+  return ESP_OK;
+}
+
+static esp_err_t send_answer(httpd_req_t* r, const std::string& answer)
+{
   if ( answer.find("\"ok\":true") == std::string::npos )
   {
     httpd_resp_set_status(r, "400 Bad Request");
@@ -99,6 +102,50 @@ static esp_err_t get_mics(httpd_req_t* r)
     s = target->mics(remap(measure_pins(), target->settings.mic_order.c_str()), app_restarts(), app_last_reset());
   }
   return send_json(r, s);
+}
+
+static esp_err_t post_action(httpd_req_t* r)
+{
+  std::string body, answer;
+  if ( esp_err_t e = receive(r, LONGEST_REQUEST, body) )
+  {
+    return (e == ESP_ERR_INVALID_SIZE) ? ESP_OK : e;
+  }
+  {
+    Pause pause;
+    answer = target->act(body, uptime_ms());
+  }
+  return send_answer(r, answer);
+}
+
+static esp_err_t post_photo(httpd_req_t* r)
+{
+  std::string jpeg, answer;
+  if ( esp_err_t e = receive(r, LONGEST_PHOTO, jpeg) )
+  {
+    return (e == ESP_ERR_INVALID_SIZE) ? ESP_OK : e;
+  }
+  {
+    Pause pause;
+    answer = target->add_photo(jpeg);
+  }
+  return send_answer(r, answer);
+}
+
+static esp_err_t get_photo(httpd_req_t* r)
+{
+  std::string s;
+  {
+    Pause pause;
+    s = target->photo(argument(r, "id", 0));
+  }
+  if ( s.empty() )
+  {
+    return httpd_resp_send_404(r);
+  }
+  httpd_resp_set_type(r, "image/jpeg");
+  httpd_resp_set_hdr(r, "Cache-Control", "max-age=31536000, immutable");      // a number is never used again, so it is read, and the target deaf, only once per phone
+  return httpd_resp_send(r, s.data(), s.size());
 }
 
 static esp_err_t get_recordings(httpd_req_t* r)
@@ -163,6 +210,7 @@ void http_begin()
   const struct { const char* uri; httpd_method_t method; esp_err_t (*handler)(httpd_req_t*); } all[] = {
     {"/api/state", HTTP_GET, get_state},     {"/api/action", HTTP_POST, post_action},        {"/api/history", HTTP_GET, get_history},
     {"/api/mics", HTTP_GET, get_mics},       {"/api/recordings", HTTP_GET, get_recordings},  {"/api/cards", HTTP_GET, get_cards},
+    {"/api/photo", HTTP_GET, get_photo},     {"/api/photo", HTTP_POST, post_photo},
       {"/*", HTTP_GET, get_file},
   };
   for (const auto& a : all)

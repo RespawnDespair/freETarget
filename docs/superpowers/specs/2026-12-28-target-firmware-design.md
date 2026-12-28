@@ -351,13 +351,16 @@ is divided with room for two firmware versions, so updating over WiFi (stage 4) 
 **Steps 2 and 3, figures from a photo (approved by Jelle, 28 December 2026).** Built together, because figures need the photo.
 
 - Settings, Card types, Add a card with figures. Fill in the size of the paper, choose or take a photo of an empty card, put four corners on the corners
-  of the paper. The page straightens the photo, so sizes are right. The phone does the work; the photo itself is not sent or kept.
+  of the paper. The page straightens the photo, so sizes are right. The phone does the work.
+- **A small copy of the straightened photo is kept with the card (asked by Jelle, 28 December 2026):** at most 640 pixels, about 50 kB. Every phone shows it, in
+  the list of cards, while shooting and with old cards, with a thin line around what counts. It goes along in the file of the card.
+  The target keeps 40 photos; the oldest one that no card uses makes room. An old card whose photo is gone shows its figures.
 - **Tap a figure:** the page looks for print around the tap, against the colour of the paper, and draws its outline. Printed numbers and black edges belong to
   the figure, thin loose lines do not. Not good enough? Drag the points, add or remove one. Nothing found? Draw one from a simple shape.
 - **Scoring:** every figure has its own points, as printed on the card. A shot whose edge touches a figure gets its points, beside all figures is 0.
   Touches it two: the highest. Only hit or miss: give every figure 1 point.
-- Choosing, changing, removing, sharing and the warning about the opening work as for ring cards. Without its photo a card can still be changed.
-- **A ring card can have such a photo underneath as well,** to see whether the rings that were filled in lie on the printed ones.
+- Choosing, changing, removing, sharing and the warning about the opening work as for ring cards. Changing a card starts with its own photo.
+- **A ring card can have such a photo underneath as well,** to see whether the rings that were filled in lie on the printed ones. That photo is not kept.
 - In the card file a target has either `rings`, or `points` and `outline`: x and y of each point in turn, in mm from the place of the target.
   At most 20 targets on a card, and 32 points on an outline.
 

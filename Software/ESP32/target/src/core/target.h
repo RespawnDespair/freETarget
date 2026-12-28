@@ -27,6 +27,8 @@ public:
   uint32_t rev() const { return own_rev_ + session.rev; }
   std::string state() const;
   std::string own_cards() const;                                       // changes when "cards" in the state changes
+  std::string add_photo(const std::string& jpeg);                      // {"ok":true,"id":N} or {"ok":false,"error":"..."}
+  std::string photo(uint32_t id);                                      // empty: gone
   std::string history(uint32_t before, size_t limit);
   std::vector<uint32_t> recordings() const { return store_.recordings(); }
   std::string recording(uint32_t id);                                  // empty: gone
@@ -52,6 +54,7 @@ private:
   void set_time(int64_t epoch_ms, int64_t uptime_ms);
   bool save_session();
   bool save_settings();
+  std::vector<uint32_t> photos_in_use() const;
   const char* change_own_cards(const std::string& what, const std::string& id, const std::string& card);
   const char* finish(Session& before, const std::vector<Shooter>& finished, int64_t now);
 };

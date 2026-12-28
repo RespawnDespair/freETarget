@@ -42,6 +42,19 @@ int main(int argc, char** argv)
       std::cout << t.history(before, limit);
     }
     else if ( what == "cards" )   std::cout << t.own_cards();
+    else if ( what == "photo_add" )               // as hexadecimal digits, because these are lines of text
+    {
+      std::string hex, jpeg;
+      in >> hex;
+      for (size_t i = 0; i + 1 < hex.size(); i += 2) jpeg += (char)std::stoi(hex.substr(i, 2), nullptr, 16);
+      std::cout << t.add_photo(jpeg);
+    }
+    else if ( what == "photo" )
+    {
+      uint32_t id = 0;
+      in >> id;
+      for (unsigned char c : t.photo(id)) std::cout << "0123456789abcdef"[c >> 4] << "0123456789abcdef"[c & 15];
+    }
     else if ( what == "mics" )    std::cout << t.mics(0, 0, "none");
     else if ( what == "shot" )    // shot <outcome 1-4> <reason> <x> <y> <mask of microphones that heard it>
     {

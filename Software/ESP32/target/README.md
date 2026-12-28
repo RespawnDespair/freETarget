@@ -127,7 +127,8 @@ Under Compare with a photo your rings are drawn over a photo of the card, to see
 For planes, discs, animals and other figures: Settings, Card types, Add a card with figures.
 
 1. Fill in the size of the paper. Take a photo of an empty card, straight from above and in even light, and put the four
-   circles on the corners of the paper. The page straightens the photo. It stays on your phone.
+   circles on the corners of the paper. The page straightens the photo. A small copy is kept
+   with the card and shown on every phone, also with old cards.
 2. Tap each figure. Its outline is found by itself, from the print around your finger. Adjust the outline by dragging its
    points, or draw a figure yourself.
 3. Fill in the points printed on each figure. A shot counts when the edge of the hole touches the figure; beside all

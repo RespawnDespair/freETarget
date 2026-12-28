@@ -111,6 +111,10 @@ std::string clean_card(const std::string& json, const std::string& id)
     }
     out[k] = v;
   }
+  if ( in["photo"].is<uint32_t>() && (in["photo"].as<uint32_t>() > 0) )       // the number of a photo on this target
+  {
+    out["photo"] = in["photo"].as<uint32_t>();
+  }
   JsonArrayConst targets = in["targets"];
   if ( (targets.size() < 1) || (targets.size() > 20) )
   {

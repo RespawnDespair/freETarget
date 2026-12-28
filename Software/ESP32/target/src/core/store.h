@@ -6,7 +6,7 @@
 class Store
 {
 public:
-  explicit Store(std::string root, size_t max_history = 500, size_t max_recordings = 50);
+  explicit Store(std::string root, size_t max_history = 500, size_t max_recordings = 50, size_t max_photos = 40);
 
   bool save_session(const Session&);
   bool load_session(Session&);
@@ -24,11 +24,16 @@ public:
   std::vector<uint32_t> recordings() const { return recordings_; }        // oldest first
   bool recording_get(uint32_t id, std::string&);
 
+  // Photos of cards. When there are too many, the oldest that is not in `keep` goes. Returns its number, 0: not stored.
+  uint32_t add_photo(const std::string& jpeg, uint32_t first, const std::vector<uint32_t>& keep);    // the first one gets first + 1
+  bool photo_get(uint32_t id, std::string&);
+  bool photo_delete(uint32_t id);
+
 private:
   std::string root_;
-  size_t max_history_, max_recordings_;
-  std::vector<uint32_t> history_, recordings_;              // rising
-  uint32_t next_history_ = 1;
+  size_t max_history_, max_recordings_, max_photos_;
+  std::vector<uint32_t> history_, recordings_, photos_;     // rising
+  uint32_t next_history_ = 1, next_photo_ = 0;               // 0: there never was one
 
   std::vector<uint32_t> scan(const char* folder) const;
   std::string path(const char* folder, uint32_t id) const;

@@ -2,6 +2,7 @@
 import { act } from './api.js';
 import { drawCard, svgNode } from './card_view.js';
 import { buildCard, layout, outside, partsOf, ringsBetween } from './make_card.js';
+import { loadPhoto, sendPhoto, toCanvas } from './photos.js';
 import { photoStep } from './photo.js';
 import { checkCard } from './scoring.js';
 import { button, field, fill, h, lang, number, parse, t, toast } from './ui.js';
@@ -16,8 +17,10 @@ export function openCard(app, card) {
   app.go('edit');
 }
 
-export function saveCardFile(app, card) {
-  const { id, ...rest } = card, url = URL.createObjectURL(new Blob([JSON.stringify(rest, null, 1)], { type: 'application/json' }));
+export async function saveCardFile(app, card) {
+  const { id, photo, ...rest } = card, picture = photo ? await loadPhoto(photo) : null;
+  if (picture) rest.photo = picture;                                    // in the file itself, for someone else
+  const url = URL.createObjectURL(new Blob([JSON.stringify(rest, null, 1)], { type: 'application/json' }));
   h('a', { href: url, download: `${app.cardName(card).replace(/[^\p{L}\p{N}]+/gu, '-') || id}.json` }).click();
   setTimeout(() => URL.revokeObjectURL(url), 10000);
 }
@@ -26,7 +29,16 @@ export async function readCardFile(app, file) {
   let card = null;
   try { card = JSON.parse(await file.text()); } catch { /* not a card: said below */ }
   if (checkCard(card).length) { toast(t('error_bad_card')); return; }
-  if (await app.act('card_add', { card })) toast(t('saved'));
+  const picture = card.photo;
+  delete card.photo;
+  if (typeof picture === 'string' && picture.startsWith('data:image/')) {
+    let canvas = null;
+    try { canvas = await toCanvas(picture, 900); } catch { /* the card is still good without it */ }
+    const sent = canvas ? await sendPhoto(canvas) : {};
+    if (sent.error) { toast(t('error_' + sent.error)); return; }
+    if (sent.id) card.photo = sent.id;
+  }
+  if (await app.act('card_add', { card })) toast(t('saved')); else if (card.photo) act('photo_remove', { id: card.photo });
 }
 
 export function showCardEdit(app, main) {

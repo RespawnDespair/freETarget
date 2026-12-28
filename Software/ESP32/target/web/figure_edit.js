@@ -4,6 +4,7 @@ import { svgNode } from './card_view.js';
 import { buildFigures, figuresOf, labelPlace, MOST_FIGURES, MOST_POINTS, ready } from './figures.js';
 import { outside } from './make_card.js';
 import { photoStep } from './photo.js';
+import { loadPhoto, sendPhoto, toCanvas } from './photos.js';
 import { findFigure, printed } from './photo_math.js';
 import { distanceTo } from './scoring.js';
 import { button, confirm, field, fill, h, lang, number, parse, t, toast } from './ui.js';
@@ -102,6 +103,18 @@ export function showFigureEdit(app, main) {
     if (found) add(found.map(([a, b]) => [a / fx, b / fy])); else toast(t('figure_none'));
   }
 
+  // A card that has a photo starts with it. It is smaller than a new one, but good enough to find figures on.
+  if (work.card?.photo && !work.photo) {
+    const mine = work;
+    loadPhoto(work.card.photo).then(async (url) => {
+      if (!url) return;
+      const canvas = await toCanvas(url, 900);
+      if (mine.photo || work !== mine) return;
+      mine.photo = { url, canvas, kept: work.card.photo, picture: canvas.getContext('2d').getImageData(0, 0, canvas.width, canvas.height) };
+      if (svg.isConnected) draw();
+    });
+  }
+
   const at = (e) => { const b = svg.getBoundingClientRect(); return [view.x + ((e.clientX - b.left) / b.width) * view.w, view.y + ((e.clientY - b.top) / b.height) * view.h]; };
   svg.addEventListener('click', (e) => { if (!adjust) tap(...at(e)); });
   svg.addEventListener('pointerdown', (e) => {
@@ -135,7 +148,10 @@ export function showFigureEdit(app, main) {
     if (missing) { say(missing === 'none' ? t('figures_none') : t('figures_points')); return; }
     const name = work.name.trim(), made = buildFigures({ ...work, name: work.card && name === work.oldName ? work.card.name : name });
     save.disabled = true;
-    const error = work.card ? await act('card_edit', { id: work.card.id, card: made }) : await act('card_add', { card: made });
+    const sent = work.photo && !work.photo.kept ? await sendPhoto(work.photo.canvas) : { id: work.photo?.kept ?? work.card?.photo };
+    if (sent.id) made.photo = sent.id;
+    const error = sent.error ?? (work.card ? await act('card_edit', { id: work.card.id, card: made }) : await act('card_add', { card: made }));
+    if (error && sent.id && work.photo && !work.photo.kept) act('photo_remove', { id: sent.id });       // nothing uses it now
     save.disabled = false;
     if (error) { say(t('error_' + error)); return; }
     work = null;
