@@ -1,0 +1,160 @@
+#!/usr/bin/env python3
+"""Talks to a target with this firmware over the network. Leaves shooters, settings and the open card as they were
+(an open card with shots makes it stop at once: use a target nobody is shooting at).
+
+    test_api.py --host 192.168.10.9
+"""
+import argparse
+import http.client
+import json
+import socket
+import sys
+import threading
+import time
+
+NAME = 'Jan "Piet" <b>é😀'
+
+
+class Target:
+    def __init__(self, host):
+        self.host, self.c = host, http.client.HTTPConnection(host, timeout=5)
+
+    def ask(self, method, path, body=None, headers={}):
+        for attempt in range(2):
+            try:
+                self.c.request(method, path, body, headers)
+                r = self.c.getresponse()
+                return r.status, r.read(), r.headers
+            except (http.client.HTTPException, OSError):    # the target may close an idle connection
+                self.c.close()
+                if attempt:
+                    raise
+
+    def state(self):
+        return json.loads(self.ask("GET", "/api/state")[1])
+
+    def act(self, do, **more):
+        status, body, _ = self.ask("POST", "/api/action", json.dumps({"do": do, **more}))
+        answer = json.loads(body)
+        assert (status == 200) == answer["ok"], (status, answer)
+        return "ok" if answer["ok"] else answer["error"]
+
+
+def check(name, fn, bad):
+    try:
+        fn()
+        print("ok  ", name)
+    except Exception as e:
+        bad.append(name)
+        print("FAIL", name, type(e).__name__, e)
+
+
+def main():
+    p = argparse.ArgumentParser()
+    p.add_argument("--host", default="192.168.10.9")
+    host = p.parse_args().host
+    t, bad = Target(host), []
+    before = t.state()
+    if any(s["card"]["shots"] for s in before["shooters"]):
+        sys.exit("there are shots on an open card: finish it first")
+    history = [c["id"] for c in json.loads(t.ask("GET", "/api/history")[1])]
+    wanted = {k: before["settings"][k] for k in ("X_OFFSET", "SENSOR", "CALIBRE")}
+
+    def state():
+        s = t.state()
+        assert s["mode"] in ("ready", "stopped") and "WIFI_PWD" not in s["settings"], s
+        assert t.ask("GET", f"/api/state?rev={s['rev']}")[0] == 204
+        assert t.ask("GET", f"/api/state?rev={s['rev'] + 1}")[0] == 200
+
+    def files():
+        status, _, headers = t.ask("GET", "/")
+        assert status == 200 and headers["Content-Encoding"] == "gzip" and headers["Content-Type"].startswith("text/html")
+        assert t.ask("GET", "/", headers={"If-None-Match": headers["ETag"]})[0] == 304
+        assert t.ask("GET", "/cards/rings-12-140.json")[0] == 200
+        assert t.ask("GET", "/nothing")[0] == 404
+
+    def buttons():
+        assert t.act("stop") == "ok" and t.state()["mode"] == "stopped"
+        assert t.act("start") == "ok" and t.state()["mode"] == "ready"
+        assert t.act("nonsense") == "unknown_action" and t.act("new_card", card="nonsense") == "unknown_card"
+        assert t.act("new_card", card="air-rifle-10m") == "ok" and t.act("new_card", card="air-rifle-10m") == "ok"
+        s = t.state()
+        assert next(x for x in s["shooters"] if x["id"] == s["active"])["card"]["id"] == "air-rifle-10m"
+        assert [c["id"] for c in json.loads(t.ask("GET", "/api/history")[1])] == history     # empty cards are not kept
+
+    def shooters():
+        assert t.act("shooter_add", name=NAME) == "ok"
+        s = t.state()
+        new = s["shooters"][-1]
+        assert new["name"] == NAME and t.act("switch", shooter=new["id"]) == "ok"
+        s = t.state()
+        assert s["active"] == new["id"] and s["mode"] == "stopped"
+        assert t.act("remove", shooter=new["id"], n=1, on=True) == "unknown_shot"
+        assert t.act("switch", shooter=before["active"]) == "ok" and t.act("shooter_remove", shooter=new["id"]) == "ok"
+        assert len(t.state()["shooters"]) == len(before["shooters"])
+
+    def settings():
+        assert t.act("set", X_OFFSET=-1.7, CALIBRE=5.5) == "ok"
+        assert t.act("set", X_OFFSET=3, SENSOR=0) == "bad_value"
+        s = t.state()["settings"]
+        assert (s["X_OFFSET"], s["CALIBRE"], s["SENSOR"]) == (-1.7, 5.5, wanted["SENSOR"]), s
+
+    def mics():
+        m = json.loads(t.ask("GET", "/api/mics")[1])
+        assert [x["corner"] for x in m["mics"]] == list("NESW") and "restarts" in m
+        print("     restarts nobody asked for:", m["restarts"], m["last_reset"])
+
+    def many():
+        errors, slowest = [], [0.0]
+
+        def one():
+            c = Target(host)
+            for _ in range(10):
+                start = time.time()
+                try:
+                    assert c.ask("GET", "/api/state")[0] == 200
+                except Exception as e:
+                    errors.append(repr(e))
+                slowest[0] = max(slowest[0], time.time() - start)
+        threads = [threading.Thread(target=one) for _ in range(4)]
+        [x.start() for x in threads]
+        [x.join() for x in threads]
+        assert not errors, errors
+        print(f"     slowest answer {slowest[0] * 1000:.0f} ms")
+
+    def too_long():
+        status = Target(host).ask("POST", "/api/action", "x" * 5000)[0]
+        assert status == 400, status
+
+    def app():
+        with socket.create_connection((host, 1090), timeout=5) as s:
+            def ask(message):
+                s.sendall(message)
+                data = b""
+                while not data.endswith(b"\n"):
+                    data += s.recv(4096)
+                return json.loads(data)
+            answer = ask(b"?")
+            assert {"NAME_ID", "SENSOR", "LED_BRIGHT", "PAPER_TIME"} <= set(answer) and "WIFI_PWD" not in answer
+            assert ask(b'{"X_OFFSET":2.5,"ECHO":0}')["X_OFFSET"] == 2.5
+        assert t.state()["settings"]["X_OFFSET"] == 2.5
+
+    try:
+        for f in (state, files, buttons, shooters, settings, mics, many, too_long, app):
+            check(f.__name__, f, bad)
+    finally:
+        t.act("set", **wanted)
+        s = t.state()
+        for x in s["shooters"]:
+            if x["id"] not in [b["id"] for b in before["shooters"]]:
+                t.act("shooter_remove", shooter=x["id"])
+        t.act("switch", shooter=before["active"])
+        t.act("new_card", card=next(b for b in before["shooters"] if b["id"] == before["active"])["card"]["id"])
+        if before["mode"] == "stopped":
+            t.act("stop")
+    print("FAILED: " + ", ".join(bad) if bad else "ALL API TESTS PASS")
+    sys.exit(bool(bad))
+
+
+if __name__ == "__main__":
+    main()

@@ -16,4 +16,5 @@ private:
 
 struct Reply { std::string text; bool changed; };
 Reply fet_handle(const std::string& message, Settings&);
+bool fet_only_reads(const std::string& message);       // false: handle it while measuring is paused
 std::string fet_shot(uint32_t n, double seconds, const Verdict&, const Settings&);

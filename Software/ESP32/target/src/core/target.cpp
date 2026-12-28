@@ -1,0 +1,445 @@
+#include "target.h"
+#include "fet_protocol.h"
+#include "json_codec.h"
+#include "../third_party/ArduinoJson.h"
+#include <algorithm>
+#include <cmath>
+#include <cstdio>
+#include <ctime>
+
+static const int64_t TEST_MS = 5 * 60 * 1000;
+static const int64_t YEAR_2026 = 1767225600000;
+static const char    CORNERS[] = "NESW";
+
+static std::string print(const JsonDocument& d)
+{
+  std::string out;
+  serializeJson(d, out);
+  return out;
+}
+
+static std::string letters(uint8_t mask)
+{
+  std::string out;
+  for (int i = 0; i != 4; i++)
+  {
+    if ( mask >> i & 1 )
+    {
+      out += CORNERS[i];
+    }
+  }
+  return out;
+}
+
+Target::Target(Store& store, std::vector<CardFile> cards, uint32_t first_rev)
+  : store_(store), cards_(std::move(cards)), own_rev_(first_rev)
+{
+}
+
+void Target::load()
+{
+  std::string text;
+  if ( store_.load_text("settings.json", text) )
+  {
+    settings.parse(text);
+  }
+  if ( store_.load_text("margins.json", text) )
+  {
+    margins_ = text;
+  }
+  store_.load_session(session);
+  for (Shooter& p : session.shooters)          // times counted from an earlier start mean nothing now
+  {
+    p.card.started_ms = std::max<int64_t>(p.card.started_ms, 0);
+    for (Shot& s : p.card.shots)
+    {
+      s.at_ms = std::max<int64_t>(s.at_ms, 0);
+    }
+  }
+}
+
+const CardFile* Target::card_file(const std::string& id) const
+{
+  auto c = std::find_if(cards_.begin(), cards_.end(), [&](const CardFile& f) { return f.id == id; });
+  return c == cards_.end() ? nullptr : &*c;
+}
+
+int64_t Target::now_ms(int64_t uptime_ms) const
+{
+  return clock_ ? clock_ + uptime_ms : -std::max<int64_t>(uptime_ms, 1);
+}
+
+void Target::set_time(int64_t epoch_ms, int64_t uptime_ms)
+{
+  if ( clock_ )
+  {
+    return;
+  }
+  clock_ = epoch_ms - uptime_ms;
+  bool changed = false;
+  auto fix = [&](int64_t& t) {
+    if ( t < 0 )
+    {
+      t = clock_ - t;
+      changed = true;
+    }
+  };
+  for (Shooter& p : session.shooters)
+  {
+    fix(p.card.started_ms);
+    for (Shot& s : p.card.shots)
+    {
+      fix(s.at_ms);
+    }
+  }
+  if ( changed )
+  {
+    own_rev_++;
+    save_session();
+  }
+}
+
+bool Target::save_session()
+{
+  bool ok = store_.save_session(session);
+  if ( ok == storage_failed_ )
+  {
+    storage_failed_ = !ok;
+    own_rev_++;
+  }
+  return ok;
+}
+
+bool Target::save_settings()
+{
+  own_rev_++;
+  bool ok = store_.save_text("settings.json", settings.json(true));
+  storage_failed_ = !ok;
+  return ok;
+}
+
+// A finished card must be in the history before it disappears from the page.
+const char* Target::finish(const Session& before, const Shooter& owner, std::optional<Card>& finished, int64_t now)
+{
+  if ( finished )
+  {
+    Shooter p = owner;
+    p.card = std::move(*finished);
+    p.card.started_ms = std::max<int64_t>(p.card.started_ms, 0);
+    for (Shot& s : p.card.shots)
+    {
+      s.at_ms = std::max<int64_t>(s.at_ms, 0);
+    }
+    JsonDocument margins;
+    deserializeJson(margins, margins_);
+    std::string edges;
+    serializeJson(margins[p.card.card_id], edges);
+    const CardFile* file = card_file(p.card.card_id);
+    if ( !store_.add_history(history_json(p, file ? file->json : "null", edges, settings.calibre, settings.x_offset, settings.y_offset,
+                                          std::max<int64_t>(now, 0))) )
+    {
+      uint32_t rev = session.rev;
+      session = before;
+      session.rev = rev + 1;
+      return "storage";
+    }
+  }
+  return save_session() ? nullptr : "storage";
+}
+
+std::string Target::act(const std::string& request, int64_t uptime_ms)
+{
+  JsonDocument d;
+  const char*  error = nullptr;
+  Error        e = Error::None;
+  const int64_t now = now_ms(uptime_ms);
+
+  bool parsed = !deserializeJson(d, request) && d.is<JsonObject>() && d["do"].is<const char*>();
+  std::string what = parsed ? d["do"].as<std::string>() : "";
+
+  auto id = [&](const char* key) -> uint16_t { return d[key].is<uint16_t>() ? d[key].as<uint16_t>() : 0; };     // 0 is never used
+  auto name = [&] { return d["name"].is<const char*>() ? d["name"].as<std::string>() : std::string(); };
+  bool on = d["on"] | false, has_on = d["on"].is<bool>();
+
+  if ( what == "start" )                          e = session.start();
+  else if ( what == "stop" )                      e = session.stop();
+  else if ( what == "test" )
+  {
+    test_watch_ = MicWatch();
+    test_sounds_ = 0;
+    test_since_ = uptime_ms;
+    e = session.test();
+  }
+  else if ( what == "switch" )                    e = session.switch_to(id("shooter"));
+  else if ( what == "magazine" )                  e = session.set_magazine(d["size"] | -1);
+  else if ( (what == "remove") && has_on )        e = session.remove(id("shooter"), id("n"), on);
+  else if ( (what == "count") && has_on )         e = session.count(id("shooter"), id("n"), on);
+  else if ( what == "move" )                      e = session.move(id("from"), id("n"), id("to"));
+  else if ( what == "shooter_add" )               e = session.shooter_add(name());
+  else if ( what == "shooter_rename" )            e = session.shooter_rename(id("shooter"), name());
+  else if ( (what == "shooter_away") && has_on )  e = session.shooter_away(id("shooter"), on);
+  else if ( (what == "new_card") || (what == "shooter_remove") )
+  {
+    Session             before = session;
+    std::optional<Card> finished;
+    std::string         card = d["card"] | "";
+    uint16_t            who = (what == "new_card") ? session.active : id("shooter");
+    if ( (what == "new_card") && !card_file(card) )
+    {
+      error = "unknown_card";
+    }
+    else
+    {
+      e = (what == "new_card") ? session.new_card(card, now, store_.history_full(), finished)
+                               : session.shooter_remove(who, store_.history_full(), finished);
+      if ( e == Error::None )
+      {
+        error = finish(before, *before.find(who), finished, now);
+      }
+    }
+  }
+  else if ( what == "set" )
+  {
+    Settings fresh = settings;
+    bool     good = d.size() > 1;
+    for (JsonPair p : d.as<JsonObject>())
+    {
+      std::string value;
+      serializeJson(p.value(), value);
+      good = good && ((p.key() == "do") || fresh.set(p.key().c_str(), value));
+    }
+    if ( good )
+    {
+      network_changed_ = network_changed_ || (fresh.name_text != settings.name_text) || (fresh.wifi_pwd != settings.wifi_pwd);
+      settings = fresh;
+      error = save_settings() ? nullptr : "storage";
+    }
+    else
+    {
+      error = "bad_value";
+    }
+  }
+  else if ( what == "margins" )
+  {
+    std::string  card = d["card"] | "";
+    JsonDocument all;
+    deserializeJson(all, margins_);
+    bool good = card_file(card) != nullptr;
+    for (const char* side : {"left", "right", "top", "bottom"})
+    {
+      double v = d[side] | -1.0;
+      good = good && (v > 0) && (v <= 500);
+      all[card][side] = std::round(v * 100) / 100;
+    }
+    if ( good )
+    {
+      margins_ = print(all);
+      own_rev_++;
+      error = store_.save_text("margins.json", margins_) ? nullptr : "storage";
+    }
+    else
+    {
+      error = "bad_value";
+    }
+  }
+  else if ( what == "history_delete" )
+  {
+    error = store_.history_delete(d["id"] | 0u) ? nullptr : "unknown_card";
+    own_rev_ += !error;
+  }
+  else if ( what == "time" )
+  {
+    int64_t t = d["epoch_ms"] | (int64_t)0;
+    if ( t < YEAR_2026 )
+    {
+      error = "bad_value";
+    }
+    else
+    {
+      set_time(t, uptime_ms);
+    }
+  }
+  else
+  {
+    error = parsed ? "unknown_action" : "bad_request";
+  }
+
+  if ( !error && (e != Error::None) )
+  {
+    error = text(e);
+  }
+  const char* const saved_already[] = {"new_card", "shooter_remove", "set", "margins", "history_delete", "time", "start", "stop", "test"};
+  if ( !error && std::none_of(std::begin(saved_already), std::end(saved_already), [&](const char* s) { return what == s; }) )
+  {
+    error = save_session() ? nullptr : "storage";
+  }
+
+  JsonDocument answer;
+  answer["ok"] = !error;
+  if ( error )
+  {
+    answer["error"] = error;
+  }
+  else
+  {
+    answer["rev"] = rev();
+  }
+  return print(answer);
+}
+
+bool Target::sound(const Verdict& v, uint8_t tag, int64_t uptime_ms)
+{
+  if ( (tag != session.tag()) || (session.mode == Mode::Stopped) )
+  {
+    return false;
+  }
+  if ( session.mode == Mode::Testing )
+  {
+    test_watch_.add(v);
+    test_sounds_++;
+    return false;
+  }
+  watch_.add(v);
+  sounds_++;
+  uint16_t who = session.active;
+  int64_t  at = now_ms(uptime_ms);
+  if ( !session.add(v, tag, at) )
+  {
+    return false;
+  }
+  Card& card = session.find(who)->card;
+  if ( card.started_ms == 0 )
+  {
+    card.started_ms = at;
+  }
+  last_ = v;
+  last_n_ = card.shots.back().n;
+  save_session();
+  return true;
+}
+
+void Target::tick(int64_t uptime_ms, uint8_t stuck_pins)
+{
+  if ( (session.mode == Mode::Testing) && (uptime_ms - test_since_ >= TEST_MS) )
+  {
+    session.stop();
+  }
+  uint8_t stuck = remap(stuck_pins, settings.mic_order.c_str()), silent = watch_.silent();
+  if ( (stuck != stuck_) || (silent != silent_) )
+  {
+    stuck_ = stuck;
+    silent_ = silent;
+    own_rev_++;
+  }
+}
+
+std::string Target::fet(const std::string& message)
+{
+  std::string name = settings.name_text, password = settings.wifi_pwd;
+  Reply r = fet_handle(message, settings);
+  if ( r.changed )
+  {
+    network_changed_ = network_changed_ || (name != settings.name_text) || (password != settings.wifi_pwd);
+    save_settings();
+  }
+  return r.text;
+}
+
+std::string Target::last_shot_message(double seconds) const
+{
+  return fet_shot(last_n_, seconds, last_, settings);
+}
+
+bool Target::take_network_change()
+{
+  bool changed = network_changed_;
+  network_changed_ = false;
+  return changed;
+}
+
+std::string Target::state() const
+{
+  JsonDocument d;
+  d["rev"] = rev();
+  d["mode"] = text(session.mode);
+  uint8_t mask = stuck_ ? stuck_ : silent_;
+  if ( storage_failed_ || (mask && (session.mode != Mode::Testing)) )
+  {
+    d["fault"]["code"] = storage_failed_ ? "storage" : (stuck_ ? "stuck" : "silent");
+    d["fault"]["mic"] = storage_failed_ ? "" : letters(mask);
+  }
+  else
+  {
+    d["fault"] = nullptr;
+  }
+  d["active"] = session.active;
+  d["proposed"] = session.proposed;
+  d["magazine"] = session.magazine;
+  d["shooters"] = serialized(shooters_json(session));
+  d["settings"] = serialized(settings.json(false));
+  d["margins"] = serialized(margins_);
+  d["open"] = settings.wifi_pwd.empty();
+  d["clock"] = clock_ != 0;                                            // false: the page should send the time
+  d["history_full"] = store_.history_full();
+  d["version"] = FIRMWARE_VERSION;
+  return print(d);
+}
+
+std::string Target::history(uint32_t before, size_t limit)
+{
+  std::string out = "[", card;
+  for (uint32_t id : store_.history(before, limit))
+  {
+    if ( store_.history_get(id, card) && (card.size() > 2) )
+    {
+      out += (out.size() > 1) ? "," : "";
+      out += "{\"id\":" + std::to_string(id) + "," + card.substr(1);
+    }
+  }
+  return out + "]";
+}
+
+std::string Target::recording(uint32_t id)
+{
+  std::string s;
+  store_.recording_get(id, s);
+  return s;
+}
+
+std::string Target::mics(uint8_t active_corners, uint32_t restarts, const std::string& last_reset) const
+{
+  bool            testing = session.mode == Mode::Testing;
+  const MicWatch& w = testing ? test_watch_ : watch_;
+  JsonDocument    d;
+  d["sounds"] = testing ? test_sounds_ : sounds_;
+  for (int i = 0; i != 4; i++)
+  {
+    JsonObject o = d["mics"].add<JsonObject>();
+    o["corner"] = std::string(1, CORNERS[i]);
+    o["active"] = (bool)(active_corners >> i & 1);
+    o["pulses"] = w.mic[i].last_pulses;
+    o["alone"] = w.mic[i].alone;
+    o["missing"] = w.mic[i].missing;
+  }
+  d["restarts"] = restarts;
+  d["last_reset"] = last_reset;
+  return print(d);
+}
+
+std::string recording_json(const Change* changes, size_t n, const std::string& mapping, int64_t at_ms)
+{
+  char part[64] = "";
+  if ( at_ms > 0 )
+  {
+    time_t seconds = (time_t)(at_ms / 1000);
+    strftime(part, sizeof(part), "%Y-%m-%dT%H:%M:%SZ", gmtime(&seconds));
+  }
+  std::string out = std::string("{\"time\":\"") + part + "\",\"kind\":\"shot\",\"before\":0,\"mapping\":\"" + mapping + "\",\"changes\":[";
+  out.reserve(out.size() + n * 14 + 4);
+  for (size_t i = 0; i != n; i++)
+  {
+    snprintf(part, sizeof(part), "%s[%.2f,%d]", i ? "," : "", (double)changes[i].t_us, changes[i].state);
+    out += part;
+  }
+  return out + "]}";
+}

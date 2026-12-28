@@ -1,0 +1,230 @@
+#include "check.h"
+#include "core/target.h"
+#include "ArduinoJson.h"
+#include <cstdlib>
+#include <filesystem>
+#include <fstream>
+#include <unistd.h>
+
+namespace fs = std::filesystem;
+static const std::vector<CardFile> CARDS = {{"rings-12-140", "{\"id\":\"rings-12-140\"}"}, {"other", "{\"id\":\"other\"}"}};
+
+struct Folder
+{
+  std::string path;
+  Folder() { char n[] = "/tmp/target-XXXXXX"; path = mkdtemp(n); }
+  ~Folder() { std::error_code none; fs::permissions(path + "/cards", fs::perms::owner_all, none); fs::remove_all(path); }
+};
+static JsonDocument json(const std::string& s) { JsonDocument d; if ( deserializeJson(d, s) ) d["broken"] = true; return d; }
+static JsonDocument state(Target& t) { return json(t.state()); }
+static std::string act(Target& t, const std::string& a, int64_t up = 1000)
+{
+  JsonDocument d = json(t.act(a, up));
+  return d["ok"].as<bool>() ? "ok" : d["error"].as<std::string>();
+}
+static Verdict hit(double x = 1)
+{
+  Verdict v;
+  v.outcome = Outcome::Hit, v.x = x, v.heard = v.first = 15;
+  for (auto& p : v.pulses) p = 5;
+  return v;
+}
+static Verdict heard(uint8_t mask) { Verdict v = hit(); v.outcome = Outcome::None, v.reason = Reason::MissingMic, v.heard = v.first = mask; return v; }
+static bool shoot(Target& t, int64_t up = 2000) { return t.sound(hit(), t.session.tag(), up); }
+
+TEST(state_after_start)
+{
+  Folder f; Store st(f.path); Target t(st, CARDS, 1000);
+  t.load();
+  JsonDocument d = state(t);
+  CHECK(d["mode"] == "ready" && d["fault"].isNull() && d["active"] == 1 && d["history_full"] == false && d["open"] == true);
+  CHECK(d["rev"].as<uint32_t>() == t.rev() && t.rev() > 1000);
+  CHECK(d["shooters"][0]["card"]["id"] == "rings-12-140" && d["settings"]["SENSOR"] == 260);
+  CHECK(!d["broken"].is<bool>());
+}
+
+TEST(password_stays_inside)
+{
+  Folder f; Store st(f.path); Target t(st, CARDS, 1);
+  CHECK(act(t, R"({"do":"set","WIFI_PWD":"verysecret"})") == "ok");
+  CHECK(t.state().find("verysecret") == std::string::npos && state(t)["open"] == false);
+  CHECK(t.take_network_change() && !t.take_network_change());
+  CHECK(act(t, R"({"do":"set","CALIBRE":5.5})") == "ok" && !t.take_network_change());
+}
+
+TEST(everything_survives_a_restart)
+{
+  Folder f;
+  {
+    Store st(f.path); Target t(st, CARDS, 1);
+    t.load();
+    CHECK(act(t, R"({"do":"shooter_rename","shooter":1,"name":"Jan \"Piet\" <b>é😀"})") == "ok");
+    CHECK(act(t, R"({"do":"shooter_add","name":"Ben"})") == "ok");
+    CHECK(act(t, R"({"do":"set","X_OFFSET":-1.7,"WIFI_PWD":"verysecret"})") == "ok");
+    CHECK(act(t, R"({"do":"margins","card":"rings-12-140","left":71.5,"right":69,"top":70.8,"bottom":70})") == "ok");
+    CHECK(act(t, R"({"do":"magazine","size":5})") == "ok");
+    CHECK(act(t, R"({"do":"stop"})") == "ok" && act(t, R"({"do":"start"})") == "ok");
+    CHECK(shoot(t));
+  }
+  Store st(f.path); Target t(st, CARDS, 1);
+  t.load();
+  JsonDocument d = state(t);
+  CHECK(d["mode"] == "ready" && d["magazine"] == 5 && d["shooters"][0]["name"] == "Jan \"Piet\" <b>é😀");
+  CHECK(d["shooters"][0]["card"]["shots"].size() == 1 && t.settings.x_offset == -1.7 && t.settings.wifi_pwd == "verysecret");
+  CHECK(d["margins"]["rings-12-140"]["left"] == 71.5);
+}
+
+TEST(set_is_all_or_nothing)
+{
+  Folder f; Store st(f.path); Target t(st, CARDS, 1);
+  CHECK(act(t, R"({"do":"set","X_OFFSET":3,"SENSOR":0})") == "bad_value");
+  CHECK(t.settings.x_offset == 0 && t.settings.sensor == 260);
+  CHECK(act(t, R"({"do":"set"})") == "bad_value");
+}
+
+TEST(bad_requests)
+{
+  Folder f; Store st(f.path); Target t(st, CARDS, 1);
+  uint32_t rev = t.rev();
+  for (const char* a : {"", "[]", "{", "{\"do\":5}", "{\"do\":\"nothing\"}", "{\"do\":\"switch\"}", "{\"do\":\"switch\",\"shooter\":\"1\"}",
+                        "{\"do\":\"switch\",\"shooter\":65537}", "{\"do\":\"shooter_add\"}", "{\"do\":\"remove\",\"shooter\":1,\"n\":1}",
+                        "{\"do\":\"new_card\",\"card\":\"unknown\"}", "{\"do\":\"margins\",\"card\":\"other\",\"left\":1}", "{\"do\":\"magazine\"}",
+                        "{\"do\":\"margins\",\"card\":\"other\",\"left\":-1,\"right\":1,\"top\":1,\"bottom\":1}", "{\"do\":\"time\",\"epoch_ms\":5}"})
+  {
+    CHECK(act(t, a) != "ok");
+  }
+  CHECK(t.rev() == rev && t.session.mode == Mode::Ready);
+}
+
+TEST(new_card_goes_to_history)
+{
+  Folder f; Store st(f.path); Target t(st, CARDS, 1);
+  act(t, R"({"do":"time","epoch_ms":1798460000000})", 1000);
+  shoot(t, 2000);
+  act(t, R"({"do":"set","X_OFFSET":2})");
+  uint32_t rev = t.rev();
+  CHECK(act(t, R"({"do":"new_card","card":"other"})", 5000) == "ok");
+  CHECK(act(t, R"({"do":"new_card","card":"other"})", 5100) == "ok");
+  CHECK(t.rev() > rev && st.history(0, 9).size() == 1);
+  JsonDocument h = json(t.history(0, 20));
+  CHECK(h.size() == 1 && h[0]["id"] == 1 && h[0]["card"]["id"] == "rings-12-140" && h[0]["shots"].size() == 1 && h[0]["dx"] == 2);
+  CHECK(h[0]["started"].as<int64_t>() == 1798460001000 && h[0]["ended"].as<int64_t>() == 1798460004000);
+  CHECK(act(t, R"({"do":"history_delete","id":1})") == "ok" && json(t.history(0, 20)).size() == 0);
+  CHECK(act(t, R"({"do":"history_delete","id":1})") == "unknown_card");
+}
+
+TEST(card_is_kept_when_history_cannot_be_written)
+{
+  Folder f; Store st(f.path); Target t(st, CARDS, 1);
+  shoot(t);
+  uint32_t rev = t.rev();
+  fs::permissions(f.path + "/cards", fs::perms::owner_read | fs::perms::owner_exec);
+  CHECK(act(t, R"({"do":"new_card","card":"other"})") == "storage");
+  CHECK(t.session.shooters[0].card.shots.size() == 1 && t.session.shooters[0].card.card_id == "rings-12-140" && t.rev() >= rev);
+  act(t, R"({"do":"shooter_add","name":"Ben"})");
+  CHECK(act(t, R"({"do":"shooter_remove","shooter":1})") == "storage" && t.session.shooters.size() == 2);
+}
+
+TEST(time_from_the_phone)
+{
+  Folder f;
+  {
+    Store st(f.path); Target t(st, CARDS, 1);
+    shoot(t, 3000);
+    CHECK(t.session.shooters[0].card.shots[0].at_ms <= 0 && state(t)["clock"] == false);
+    CHECK(act(t, R"({"do":"time","epoch_ms":1798460010000})", 10000) == "ok");
+    CHECK(t.session.shooters[0].card.shots[0].at_ms == 1798460003000 && t.session.shooters[0].card.started_ms == 1798460003000);
+    CHECK(state(t)["clock"] == true);
+    act(t, R"({"do":"time","epoch_ms":1767300000000})", 11000);          // a second phone with a wrong clock
+    shoot(t, 12000);
+    CHECK(t.session.shooters[0].card.shots[1].at_ms == 1798460012000);
+  }
+  {
+    Store st(f.path); Target t(st, CARDS, 1);
+    t.load();
+    CHECK(t.session.shooters[0].card.shots[0].at_ms == 1798460003000);
+    shoot(t, 500);                                                       // power cut before a phone connected
+  }
+  Store st(f.path); Target t(st, CARDS, 1);
+  t.load();
+  act(t, R"({"do":"time","epoch_ms":1798470000000})", 1000);
+  CHECK(t.session.shooters[0].card.shots[2].at_ms == 0);
+}
+
+TEST(testing_counts_nothing)
+{
+  Folder f; Store st(f.path); Target t(st, CARDS, 1);
+  act(t, R"({"do":"test"})", 1000);
+  CHECK(!shoot(t));
+  for (int i = 0; i != 3; i++) CHECK(!t.sound(heard(0b1101), t.session.tag(), 1000));
+  t.tick(1000, 0);
+  JsonDocument m = json(t.mics(0b0100, 2, "panic"));
+  CHECK(m["sounds"] == 4 && m["mics"][1]["corner"] == "E" && m["mics"][1]["missing"] == 3 && m["mics"][2]["active"] == true);
+  CHECK(m["restarts"] == 2 && m["last_reset"] == "panic");
+  CHECK(state(t)["fault"].isNull());
+  t.tick(1000 + 5 * 60 * 1000 - 1, 0);
+  CHECK(t.session.mode == Mode::Testing);
+  uint32_t rev = t.rev();
+  t.tick(1000 + 5 * 60 * 1000, 0);
+  CHECK(t.session.mode == Mode::Stopped && t.rev() > rev);
+  CHECK(json(t.mics(0, 0, ""))["sounds"] == 0);
+}
+
+TEST(old_sounds_are_ignored_everywhere)
+{
+  Folder f; Store st(f.path); Target t(st, CARDS, 1);
+  uint8_t old = t.session.tag();
+  act(t, R"({"do":"stop"})"), act(t, R"({"do":"start"})");
+  CHECK(!t.sound(hit(), old, 1) && json(t.mics(0, 0, ""))["sounds"] == 0);
+}
+
+TEST(faults)
+{
+  Folder f; Store st(f.path); Target t(st, CARDS, 1);
+  uint32_t rev = t.rev();
+  t.tick(1, 0b0001);                                                     // pin 0 is E on the test frame
+  CHECK(state(t)["fault"]["code"] == "stuck" && state(t)["fault"]["mic"] == "E" && t.rev() > rev);
+  t.tick(2, 0);
+  CHECK(state(t)["fault"].isNull());
+  for (int i = 0; i != 3; i++) t.sound(heard(0b1101), t.session.tag(), 1000);
+  t.tick(3, 0);
+  CHECK(state(t)["fault"]["code"] == "silent" && state(t)["fault"]["mic"] == "E");
+  shoot(t), t.tick(4, 0);
+  CHECK(state(t)["fault"].isNull());
+}
+
+TEST(no_storage_is_a_fault)
+{
+  Folder f; Store st(f.path + "/not/there"); Target t(st, CARDS, 1);
+  t.load();
+  t.storage_missing();
+  CHECK(state(t)["fault"]["code"] == "storage");
+  CHECK(shoot(t) && t.session.shooters[0].card.shots.size() == 1);        // measuring continues
+  CHECK(state(t)["fault"]["code"] == "storage");
+}
+
+TEST(apps)
+{
+  Folder f;
+  {
+    Store st(f.path); Target t(st, CARDS, 1);
+    uint32_t rev = t.rev();
+    CHECK(t.fet("{\"Y_OFFSET\":1.5}").empty() && t.rev() > rev);
+    CHECK(t.fet("?").find("\"NAME_ID\"") != std::string::npos);
+    CHECK(shoot(t) && t.last_shot_message(2.5).find("\"shot\":1, \"miss\":0") != std::string::npos);
+  }
+  Store st(f.path); Target t(st, CARDS, 1);
+  t.load();
+  CHECK(t.settings.y_offset == 1.5);
+}
+
+TEST(recording)
+{
+  Change c[] = {{0, 1}, {12.25f, 3}, {100, 0}};
+  JsonDocument d = json(recording_json(c, 3, "ENSW", 1798460003000));
+  CHECK(d["kind"] == "shot" && d["before"] == 0 && d["mapping"] == "ENSW" && d["changes"].size() == 3);
+  CHECK(d["changes"][1][0] == 12.25 && d["changes"][1][1] == 3 && d["time"] == "2026-12-28T12:13:23Z");
+  CHECK(json(recording_json(c, 3, "ENSW", 0))["time"] == "");
+}
+
+RUN_TESTS()

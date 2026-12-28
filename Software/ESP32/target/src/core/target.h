@@ -1,0 +1,57 @@
+// The whole target without its hardware: what a button does, what the page sees, what is kept.
+// Every function that changes something has also saved it when it returns.
+#pragma once
+#include "mic_watch.h"
+#include "settings.h"
+#include "store.h"
+
+struct CardFile { std::string id, json; };
+
+class Target
+{
+public:
+  // first_rev: something else after every start, so a page notices a restart.
+  Target(Store&, std::vector<CardFile> cards, uint32_t first_rev);
+  void load();
+  void storage_missing() { storage_failed_ = true; }                   // shown on the page as a fault
+
+  Session  session;
+  Settings settings;
+
+  std::string act(const std::string& request, int64_t uptime_ms);      // {"ok":true,"rev":N} or {"ok":false,"error":"..."}
+  bool sound(const Verdict&, uint8_t tag, int64_t uptime_ms);          // true: it became a shot
+  void tick(int64_t uptime_ms, uint8_t stuck_pins);
+  std::string fet(const std::string& message);
+  std::string last_shot_message(double seconds) const;
+
+  uint32_t rev() const { return own_rev_ + session.rev; }
+  std::string state() const;
+  std::string history(uint32_t before, size_t limit);
+  std::vector<uint32_t> recordings() const { return store_.recordings(); }
+  std::string recording(uint32_t id);                                  // empty: gone
+  std::string mics(uint8_t active_corners, uint32_t restarts, const std::string& last_reset) const;
+  int64_t now_ms(int64_t uptime_ms) const;                             // before the time is known: minus the uptime
+  bool take_network_change();                                          // name or password changed since the last call
+
+private:
+  Store& store_;
+  std::vector<CardFile> cards_;
+  uint32_t own_rev_;
+  std::string margins_ = "{}";
+  MicWatch watch_, test_watch_;
+  uint32_t sounds_ = 0, test_sounds_ = 0;
+  uint8_t  stuck_ = 0, silent_ = 0;                                    // corners
+  bool     storage_failed_ = false, network_changed_ = false;
+  int64_t  clock_ = 0;                                                 // time minus uptime, 0: unknown
+  int64_t  test_since_ = 0;
+  Verdict  last_;
+  uint16_t last_n_ = 0;
+
+  const CardFile* card_file(const std::string& id) const;
+  void set_time(int64_t epoch_ms, int64_t uptime_ms);
+  bool save_session();
+  bool save_settings();
+  const char* finish(const Session& before, const Shooter& owner, std::optional<Card>& finished, int64_t now);
+};
+
+std::string recording_json(const Change*, size_t n, const std::string& mapping, int64_t at_ms);   // one line, raw pins

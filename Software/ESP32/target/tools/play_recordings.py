@@ -140,13 +140,48 @@ def send(port, changes):
     return None
 
 
+def outcome(r):
+    if r["status"] == "fair":
+        return "corrected" if "raw" in r else "uncertain"
+    return {"good": "hit", "bad": "none", "noise": "ignored"}[r["status"]]
+
+
+def get(address, path):
+    with urllib.request.urlopen(f"http://{address}{path}", timeout=5) as r:
+        return json.load(r)
+
+
+def act(address, do, **more):
+    request = urllib.request.Request(f"http://{address}/api/action", json.dumps({"do": do, **more}).encode())
+    with urllib.request.urlopen(request, timeout=5) as r:
+        return json.load(r)
+
+
+def card(state):
+    return next(s for s in state["shooters"] if s["id"] == state["active"])["card"]
+
+
+def on_the_page(address, measured, mapping, before):
+    """Does the page show what the reference makes of the same recording?"""
+    a, shots = verdict(measured, mapping), card(get(address, "/api/state"))["shots"]
+    if outcome(a) == "ignored":
+        return [] if len(shots) == before else ["a sound of one microphone became a shot"]
+    if len(shots) != before + 1:
+        return [f"{len(shots)} shots on the page, expected {before + 1}"]
+    b = shots[-1]
+    if b["outcome"] != outcome(a):
+        return [f"the page says {b['outcome']}, expected {outcome(a)}"]
+    if b["outcome"] != "none" and max(abs(a["x"] - b["x"]), abs(a["y"] - b["y"])) > 0.15:
+        return [f"the page says {b['x']}, {b['y']}, expected {a['x']}, {a['y']}"]
+    return []
+
+
 def visit(address, pages):
-    """A visitor that keeps loading 8 KB, five times a second: busier than a phone with the page open."""
+    """A visitor that keeps loading the complete state, five times a second: busier than a phone with the page open."""
     while True:
         try:
-            with urllib.request.urlopen(f"http://{address}/load", timeout=3) as r:
-                pages["good" if len(r.read()) == 8192 else "bad"] += 1
-        except OSError:
+            pages["good" if "shooters" in get(address, "/api/state") else "bad"] += 1
+        except (OSError, ValueError):
             pages["bad"] += 1
         time.sleep(0.2)
 
@@ -157,7 +192,8 @@ def main():
     p.add_argument("--count", type=int, default=200)
     p.add_argument("--port", default=next(iter(glob.glob("/dev/cu.usbmodem*") + glob.glob("/dev/cu.usbserial*")), None))
     p.add_argument("--only", help="play one recording, for example 20261228_series1:12")
-    p.add_argument("--visitors", type=int, default=4, help="load the board's page this many times at once")
+    p.add_argument("--visitors", type=int, default=4, help="load the state this many times at once")
+    p.add_argument("--keep", action="store_true", help="leave the shots on the target, to look at the page")
     args = p.parse_args()
     port = serial.Serial(args.port, 921600, timeout=0.5)
     hello = None
@@ -171,55 +207,65 @@ def main():
     for _ in lines(port, 1.5):          # answers to earlier questions
         pass
     print(hello, flush=True)
-
     address, pages = hello.split("address=")[1], {"good": 0, "bad": 0}
+    shots = [r for r in recordings() if args.only in (None, r[0])]
+
+    first = get(address, "/api/state")
+    if card(first)["shots"]:
+        sys.exit("there are shots on the open card: finish it first")
+    old = {c["id"] for c in get(address, "/api/history")}
+    act(address, "set", TEMPERATURE=6, MIC_ORDER=shots[0][2])
+    act(address, "start")
     for _ in range(args.visitors):
         threading.Thread(target=visit, args=(address, pages), daemon=True).start()
 
-    shots = [r for r in recordings() if args.only in (None, r[0])]
-    good = restarts = resent = 0
+    good = resent = on_card = 0
     worst, stat, begin, longest = 0.0, {}, time.time(), {}
-    for i in range(args.count):
-        name, changes, mapping = shots[i % len(shots)]
-        resent += send(port, changes) or 0
-        measured, problems, done = [], ["no answer"], False
-        for line in lines(port, 12):
-            if line.startswith(("starting", "Guru", "rst:")):
-                restarts += line.startswith("starting")
-                problems = ["the board restarted: " + line]
-            elif line == "RESEND":          # the sum was wrong
-                resent += 1 + (send(port, changes) or 0)
-            elif line.startswith("NOTHING"):
-                problems = [line]
-                break
-            elif line.startswith("STAT"):
-                stat = dict(kv.split("=") for kv in line.split()[1:])
-                for k in ("pause_ms", "save_ms", "judge_us", "look_ns", "gap_us"):
-                    longest[k] = max(longest.get(k, 0), int(stat[k]))
-                problems, error = compare(changes, measured, mapping) if measured else (["empty recording"], 0)
-                if stat["pause_ok"] != "1":
-                    problems.append("could not pause")
-                if int(stat["look_ns"]) > 1000:
-                    problems.append(f"did not look for {stat['look_ns']} ns")
-                worst, done = max(worst, error), True
-                break
-            elif not CHANGES.fullmatch(line):
-                if not line.startswith(("SHOT", "END", "+")):
+    try:
+        for i in range(args.count):
+            name, changes, mapping = shots[i % len(shots)]
+            if on_card >= 10 and not args.keep:
+                act(address, "new_card", card=card(first)["id"])
+            on_card = len(card(get(address, "/api/state"))["shots"])
+            resent += send(port, changes) or 0
+            measured, problems, done = [], ["no answer"], False
+            for line in lines(port, 12):
+                if line == "RESEND":        # the sum was wrong
+                    resent += 1 + (send(port, changes) or 0)
+                elif line.startswith("NOTHING"):
+                    problems = [line]
+                    break
+                elif line.startswith("STAT"):
+                    stat = dict(kv.split("=") for kv in line.split()[1:])
+                    for k in ("ready_ms", "look_ns", "gap_us"):
+                        longest[k] = max(longest.get(k, 0), int(stat[k]))
+                    problems, error = compare(changes, measured, mapping) if measured else (["empty recording"], 0)
+                    if int(stat["look_ns"]) > 1000:
+                        problems.append(f"did not look for {stat['look_ns']} ns")
+                    if int(stat["ready_ms"]) > 1000:
+                        problems.append(f"took {stat['ready_ms']} ms")
+                    if measured:
+                        problems += on_the_page(address, measured, mapping, on_card)
+                    worst, done = max(worst, error), True
+                    break
+                elif CHANGES.fullmatch(line):
+                    measured += [[float(a), int(b, 16)] for a, b in (x.split(":") for x in line.split())]
+                elif not line.startswith(("SHOT", "END", "+")):
                     print(f"{i + 1} the board says: {line[:300]!r}", flush=True)
-            else:
-                measured += [[float(a), int(b, 16)] for a, b in (x.split(":") for x in line.split())]
-        good += done and not problems
-        if problems:
-            print(f"{i + 1} {name}: {'; '.join(problems[:4])}", flush=True)
-        if problems == ["no answer"]:
-            try:
-                with urllib.request.urlopen(f"http://{address}/state", timeout=3) as r:
-                    print("   state:", r.read().decode(), flush=True)
-            except OSError as e:
-                print("   state: no answer either:", e, flush=True)
-        if (i + 1) % 25 == 0:
-            print(f"{good} of {i + 1}, {time.time() - begin:.0f} s, {stat}", flush=True)
-    print(f"{good} of {args.count}, {restarts} restarts, worst time error {worst:.2f} us, pages {pages}, sent again {resent}, longest {longest}, last {stat}")
+            good += done and not problems
+            if problems:
+                print(f"{i + 1} {name}: {'; '.join(problems[:4])}", flush=True)
+            if (i + 1) % 25 == 0:
+                print(f"{good} of {i + 1}, {time.time() - begin:.0f} s, {stat}", flush=True)
+        restarts = get(address, "/api/mics")["restarts"] - int(re.search(r"restarts=(\d+)", hello)[1])
+        print(f"{good} of {args.count}, {restarts} restarts, worst time error {worst:.2f} us, pages {pages}, sent again {resent}, longest {longest}")
+    finally:
+        if not args.keep:
+            act(address, "new_card", card=card(first)["id"])
+            for c in get(address, "/api/history"):
+                if c["id"] not in old:
+                    act(address, "history_delete", id=c["id"])
+            act(address, "set", TEMPERATURE=first["settings"]["TEMPERATURE"], MIC_ORDER=first["settings"]["MIC_ORDER"])
     sys.exit(good != args.count or restarts > 0)
 
 

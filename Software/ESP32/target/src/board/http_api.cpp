@@ -1,0 +1,163 @@
+#include "http_api.h"
+#include "app.h"
+#include "measure.h"
+#include "../web_files.h"
+#include <Arduino.h>
+#include "esp_http_server.h"
+
+#define LONGEST_REQUEST 2048
+
+static esp_err_t send_json(httpd_req_t* r, const std::string& s)
+{
+  httpd_resp_set_type(r, "application/json");
+  httpd_resp_set_hdr(r, "Cache-Control", "no-store");
+  return httpd_resp_send(r, s.data(), s.size());
+}
+
+static uint32_t argument(httpd_req_t* r, const char* name, uint32_t otherwise)
+{
+  char query[64], value[16];
+  if ( (httpd_req_get_url_query_str(r, query, sizeof(query)) != ESP_OK) || (httpd_query_key_value(query, name, value, sizeof(value)) != ESP_OK) )
+  {
+    return otherwise;
+  }
+  return strtoul(value, NULL, 10);
+}
+
+static esp_err_t get_state(httpd_req_t* r)
+{
+  std::string s;
+  {
+    Lock lock;
+    if ( argument(r, "rev", 0) != target->rev() )
+    {
+      s = target->state();
+    }
+  }
+  if ( s.empty() )
+  {
+    httpd_resp_set_status(r, "204 No Content");
+    return httpd_resp_send(r, NULL, 0);
+  }
+  return send_json(r, s);
+}
+
+static esp_err_t post_action(httpd_req_t* r)
+{
+  if ( r->content_len > LONGEST_REQUEST )
+  {
+    return httpd_resp_send_err(r, HTTPD_400_BAD_REQUEST, "too long");
+  }
+  std::string body(r->content_len, ' ');
+  for (size_t done = 0; done != body.size(); )
+  {
+    int n = httpd_req_recv(r, &body[done], body.size() - done);
+    if ( n <= 0 )
+    {
+      return ESP_FAIL;
+    }
+    done += n;
+  }
+  std::string answer;
+  {
+    Pause pause;
+    answer = target->act(body, uptime_ms());
+  }
+  if ( answer.find("\"ok\":true") == std::string::npos )
+  {
+    httpd_resp_set_status(r, "400 Bad Request");
+  }
+  return send_json(r, answer);
+}
+
+static esp_err_t get_history(httpd_req_t* r)
+{
+  uint32_t    limit = argument(r, "limit", 20), before = argument(r, "before", 0);
+  std::string s;
+  {
+    Pause pause;
+    s = target->history(before, limit < 20 ? limit : 20);
+  }
+  return send_json(r, s);
+}
+
+static esp_err_t get_mics(httpd_req_t* r)
+{
+  std::string s;
+  {
+    Lock lock;
+    s = target->mics(remap(measure_pins(), target->settings.mic_order.c_str()), app_restarts(), app_last_reset());
+  }
+  return send_json(r, s);
+}
+
+static esp_err_t get_recordings(httpd_req_t* r)
+{
+  httpd_resp_set_type(r, "application/x-ndjson");
+  httpd_resp_set_hdr(r, "Content-Disposition", "attachment; filename=\"recordings.jsonl\"");
+  std::vector<uint32_t> ids;
+  {
+    Lock lock;
+    ids = target->recordings();
+  }
+  for (uint32_t id : ids)
+  {
+    std::string s;
+    {
+      Pause pause;
+      s = target->recording(id);
+    }
+    s += "\n";
+    if ( (s.size() > 1) && (httpd_resp_send_chunk(r, s.data(), s.size()) != ESP_OK) )
+    {
+      return ESP_FAIL;
+    }
+  }
+  return httpd_resp_send_chunk(r, NULL, 0);
+}
+
+static esp_err_t get_file(httpd_req_t* r)
+{
+  size_t length = strcspn(r->uri, "?");
+  for (const WebFile& f : WEB_FILES)
+  {
+    if ( (strlen(f.path) != length) || strncmp(f.path, r->uri, length) )
+    {
+      continue;
+    }
+    httpd_resp_set_hdr(r, "ETag", f.etag);
+    httpd_resp_set_hdr(r, "Cache-Control", "no-cache");
+    char known[40];
+    if ( (httpd_req_get_hdr_value_str(r, "If-None-Match", known, sizeof(known)) == ESP_OK) && strstr(known, f.etag) )
+    {
+      httpd_resp_set_status(r, "304 Not Modified");
+      return httpd_resp_send(r, NULL, 0);
+    }
+    httpd_resp_set_type(r, f.type);
+    httpd_resp_set_hdr(r, "Content-Encoding", "gzip");
+    return httpd_resp_send(r, (const char*)f.data, f.size);
+  }
+  return httpd_resp_send_404(r);
+}
+
+void http_begin()
+{
+  httpd_handle_t server = NULL;
+  httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+  config.core_id = 0;
+  config.stack_size = 10240;
+  config.max_open_sockets = 9;
+  config.lru_purge_enable = true;
+  config.uri_match_fn = httpd_uri_match_wildcard;
+  ESP_ERROR_CHECK(httpd_start(&server, &config));
+  const struct { const char* uri; httpd_method_t method; esp_err_t (*handler)(httpd_req_t*); } all[] = {
+    {"/api/state", HTTP_GET, get_state},     {"/api/action", HTTP_POST, post_action},        {"/api/history", HTTP_GET, get_history},
+    {"/api/mics", HTTP_GET, get_mics},       {"/api/recordings", HTTP_GET, get_recordings},  {"/*", HTTP_GET, get_file},
+  };
+  for (const auto& a : all)
+  {
+    httpd_uri_t u = {};
+    u.uri = a.uri, u.method = a.method, u.handler = a.handler;
+    ESP_ERROR_CHECK(httpd_register_uri_handler(server, &u));
+  }
+}

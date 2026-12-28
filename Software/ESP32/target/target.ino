@@ -6,8 +6,7 @@
  *
  * Design: docs/superpowers/specs/2026-12-28-target-firmware-design.md
  */
-#include "src/board/measure.h"
-#include "src/board/playback.h"
+#include "src/board/app.h"
 
 static void main_task(void*)
 {
@@ -19,10 +18,7 @@ static void main_task(void*)
 #else
   Serial.begin(115200);
 #endif
-#ifdef PLAYBACK
-  playback_run();
-#endif
-  vTaskDelete(NULL);
+  app_run();
 }
 
 void setup(void)

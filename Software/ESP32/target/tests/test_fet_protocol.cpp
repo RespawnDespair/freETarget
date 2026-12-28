@@ -36,6 +36,18 @@ TEST(commands)
   CHECK(!r.changed && r.text.empty());
 }
 
+TEST(which_messages_can_change_something)
+{
+  for (const char* m : {"?", "{\"ECHO\":0}", "{\"VERSION\":7}", "{\"ECHO\":0,\"VERSION\":7}", "{broken}", "{}"})
+  {
+    CHECK(fet_only_reads(m));
+  }
+  for (const char* m : {"{\"X_OFFSET\":2.5,\"ECHO\":0}", "{\"SENSOR\":0}", "{\"NAME_TEXT\":\"ECHO\"}"})
+  {
+    CHECK(!fet_only_reads(m));
+  }
+}
+
 TEST(shots)
 {
   Settings s;

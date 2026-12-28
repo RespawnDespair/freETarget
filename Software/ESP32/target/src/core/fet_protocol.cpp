@@ -80,6 +80,23 @@ Reply fet_handle(const std::string& message, Settings& s)
   return r;
 }
 
+bool fet_only_reads(const std::string& message)
+{
+  JsonDocument d;
+  if ( (message == "?") || deserializeJson(d, message) )
+  {
+    return true;
+  }
+  for (JsonPair p : d.as<JsonObject>())
+  {
+    if ( (p.key() != "ECHO") && (p.key() != "VERSION") )
+    {
+      return false;
+    }
+  }
+  return true;
+}
+
 std::string fet_shot(uint32_t n, double seconds, const Verdict& v, const Settings& s)
 {
   bool hit = (v.outcome == Outcome::Hit) || (v.outcome == Outcome::Corrected);
