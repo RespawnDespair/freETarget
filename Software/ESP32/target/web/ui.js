@@ -37,9 +37,6 @@ export function fill(place, ...nodes) {
 }
 
 let toastTimer = 0;
-export function clearToast() {
-  document.getElementById('toast').hidden = true;
-}
 export function toast(text, action) {
   const place = document.getElementById('toast');
   clearTimeout(toastTimer);

@@ -40,13 +40,13 @@ arithmetic. This firmware does the same arithmetic itself and was tested with th
 | bottom left (W) | GPIO 7 | 3V3 | GND |
 
 - **3.3 V, never 5 V:** `D0` goes straight into the ESP32. `A0` stays free; you need it for tuning.
-- **Wired like this table? Then set the corner order to `NESW`** (Settings, Frame). The firmware starts with `ENSW`,
+- **Wired like this table? Then set the corner order to `NESW`** (Settings, Target). The firmware starts with `ENSW`,
   because N and E are swapped in our own test frame.
 
 ## Frame
 
 The microphones sit on the diagonals of a square opening, all at the same depth behind the card. Two layouts have a
-button on the settings page; for another one, fill in your own sizes.
+button in Settings, Target; for another one, fill in your own sizes.
 
 | | Test frame | Box |
 |---|---|---|
@@ -65,7 +65,7 @@ This matters more than anything else. Too sensitive, and a microphone reacts to 
 2. Turn the screw until the switching LED only just goes out. That is the turning point; ours were at 1.66 to 1.70 V.
 3. Turn further to about **2.0 V**. `D0` is now low in silence and goes high with a sound.
    On that setting our microphones recorded every shot; one of the four was at 2.1 V.
-4. On the page: Settings, Test microphones. Snap your fingers near each corner. The right corner must light up.
+4. On the page: Settings, Target, Test microphones. Snap your fingers near each corner. The right corner must light up.
 
 Further from the turning point is less sensitive. The page warns when a microphone keeps hearing something, or misses
 three shots in a row that the others heard.
@@ -89,8 +89,9 @@ Use the USB socket marked `COM` or `UART`. If the upload does not start, hold `B
 1. Give the target power. Within a few seconds there is a WiFi network called `FET-TARGET`, without a password.
 2. Join it. Your phone may complain that there is no internet: stay connected.
 3. Open `http://192.168.10.9`. On some phones `http://target.local` works too.
-4. In Settings, choose the language, your frame, the temperature and the calibre, and add who is shooting.
-5. **Anyone in range can operate an open target.** Set a password in Settings if that bothers you.
+4. In Settings, choose the language at the top. Then go through the tabs: who is shooting, the temperature and calibre,
+   where the print is on your paper, and once your frame.
+5. **Anyone in range can operate an open target.** Set a password in Settings, Target if that bothers you.
 6. Hang up a card, press New card, choose the same card, and shoot.
 7. After five shots: are all dots off in the same direction? Use Align, and drag them onto the holes.
 

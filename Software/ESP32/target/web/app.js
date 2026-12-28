@@ -29,6 +29,8 @@ const app = {
   },
 };
 
+const otherLanguage = () => (lang() === 'nl' ? button('English', () => app.setLang('en'), { class: 'plain', lang: 'en' }) : button('Nederlands', () => app.setLang('nl'), { class: 'plain', lang: 'nl' }));
+
 function render() {
   const s = app.state;
   document.title = t('title');
@@ -37,7 +39,7 @@ function render() {
   const status = h('p', { class: 'status', role: 'status' }, h('span', { class: 'light', 'aria-hidden': 'true' }),
     !app.connected ? t('no_connection') : s ? t('mode_' + s.mode) : t('connecting'));
   fill(head, app.name && app.name !== 'shoot'
-    ? [button(t('back'), () => app.go(app.name === 'mics' || app.name === 'align' ? 'settings' : 'shoot'), { class: 'plain' }), h('h1', {}, TITLES[app.name]())]
+    ? [button(t('back'), () => app.go(app.name === 'mics' || app.name === 'align' ? 'settings' : 'shoot'), { class: 'plain' }), h('h1', {}, TITLES[app.name]()), app.name === 'settings' && otherLanguage()]
     : [status, h('nav', {}, button(t('history'), () => app.go('history'), { class: 'plain' }), button(t('settings'), () => app.go('settings'), { class: 'plain' }))]);
   const messages = [];
   if (app.name !== 'shoot' && (mode === 'lost' || mode === 'stopped')) messages.push([status, mode]);

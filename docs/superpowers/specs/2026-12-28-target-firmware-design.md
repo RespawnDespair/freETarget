@@ -270,7 +270,9 @@ targets; stage 1 only draws and scores rings.
 | Pellet calibre in mm | own | 4.5 |
 | *Frame:* microphone distance, depth, opening, corner order | `SENSOR`, `Z_OFFSET`, own, `MIC_ORDER` | test frame |
 
-Frame settings are in a separate section, with a button for "test frame" and one for "box".
+Four tabs (asked by Jelle), ordered by how often you need them: **Shooters** (every time), **Measuring** (temperature, calibre, align),
+**Card types** (every card with a picture, and where its print is on the paper), **Target** (once: microphones, frame, WiFi). The language is a button at the top.
+The frame has a button for "test frame" and one for "box".
 
 **Aligning.** The test frame showed a constant shift of about 1.7 mm to the right. The off-centre print explains 1.25 mm of it. To remove what is left: shoot at least five
 shots, press Align, and drag all dots together until they cover the holes in your card. The page saves the shift.
