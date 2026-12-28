@@ -95,6 +95,32 @@ TEST(switch_stops)
   CHECK(s.switch_to(9) == Error::UnknownShooter);
 }
 
+TEST(next_turn_has_the_same_kind_of_card)
+{
+  Session s;
+  s.shooter_rename(1, "Anna"), s.shooter_add("Ben");
+  std::optional<Card> finished;
+  s.new_card("planes", 1, false, finished);
+  CHECK(card(s, 2).card_id == "rings-12-140");
+  s.switch_to(2);
+  CHECK(card(s, 2).card_id == "planes" && card(s, 1).card_id == "planes");
+  s.start(), shoot(s);
+  s.switch_to(1), s.change_card("apples"), s.switch_to(2);
+  CHECK(card(s, 2).card_id == "planes");                       // there are shots on it: the score must not change
+  s.remove(2, 1, true), s.switch_to(1);
+  CHECK(card(s, 1).card_id == "planes");                       // empty, so it follows as well
+  s.change_card("apples"), s.switch_to(2);
+  CHECK(card(s, 2).card_id == "apples");                       // nothing left on it
+
+  std::vector<Shooter> done;
+  CHECK(s.begin_session({{1, 1, "planes"}, {2, 1, "apples"}}, 5, 1, 9, done) == Error::None);
+  s.switch_to(2);
+  CHECK(card(s, 2).card_id == "apples");                       // chosen so on purpose
+  CHECK(s.begin_session({{1, 1, "planes"}, {2, 1, "planes"}}, 5, 1, 9, done) == Error::None);
+  s.change_card("apples"), s.switch_to(2);
+  CHECK(card(s, 2).card_id == "apples");
+}
+
 TEST(new_card_starts)
 {
   Session s;

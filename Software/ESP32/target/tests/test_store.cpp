@@ -35,6 +35,7 @@ static Session example()
   s.remove(1, 1, true);
   s.move(1, 3, 2);
   s.switch_to(2);
+  s.mixed = true;
   return s;
 }
 
@@ -46,7 +47,7 @@ TEST(round_trip)
   CHECK(Store(dir).load_session(b));
   CHECK(b.mode == Mode::Ready);
   CHECK(b.active == 2 && b.magazine == 5 && b.next_id == a.next_id && b.shooters.size() == 2);
-  CHECK(b.shooters[0].name == NAME && b.shooters[1].away);
+  CHECK(b.shooters[0].name == NAME && b.shooters[1].away && b.mixed);
   CHECK(session_json(a) == session_json(b));
   CHECK(b.shooters[0].card.shots.size() == 2 && b.shooters[1].card.shots.size() == 1);
   const Shot& s = b.shooters[1].card.shots[0];

@@ -211,7 +211,7 @@ Asked by Jelle after using the page: the calibre belongs to the weapon, and ever
 
 - **Weapon:** a name, a calibre (4.5, 5.5, 6.35 or another, 4 to 10 mm) and a type (break barrel, PCP, CO2, pump, other). One shared list, at most 20.
   The calibre counts in the score; the type is information only.
-- Each shooter's open card has a weapon. Switching shooters switches the weapon and the card type along. Under the card stand both, each a button to change it at once.
+- Each shooter's open card has a weapon. Switching shooters switches the weapon along; for the card type see Shooters. Under the card stand both, each a button to change it at once.
 - A finished card keeps a copy of its weapon, so changing or removing a weapon never changes an old score. A weapon with shots on an open card cannot be removed; the last one neither.
 - **New session** is one screen: who takes part, each with a weapon and a card type, the shots per turn and the temperature. All is filled in as it was last time.
   Shooters and weapons can be added there. Begin moves every open card with shots to the history, gives everyone an empty card, and stops at
@@ -229,6 +229,8 @@ Asked by Jelle after using the page: the calibre belongs to the weapon, and ever
 - **Switching** takes a tap on a name. The target goes to Stopped at once, because changing the paper makes noise, and the page says "Hang up Ben's card". Then:
   - Ben's card has no shots yet: one button, **Start**.
   - It has shots: **Continue this card** or **New card**. Both start measuring.
+- **The next turn uses the same kind of card as the turn before** (asked by Jelle): an empty card takes over the type. A card with shots keeps its type, because another one
+  would change its score. After New session with different cards for the shooters, everyone keeps the card chosen there.
 - This works on every connected phone.
 - Forgot to switch? Tap a shot in the list and choose who fired it. It moves to that shooter's card.
 - **Magazine size**, off by default: after that many shots the target stops by itself and proposes the next shooter. Shots without a position count, because

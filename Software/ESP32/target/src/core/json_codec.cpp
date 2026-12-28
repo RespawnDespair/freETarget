@@ -100,6 +100,7 @@ std::string session_json(const Session& s)
   JsonDocument d;
   d["active"] = s.active;
   d["magazine"] = s.magazine;
+  d["mixed"] = s.mixed;
   d["next_id"] = s.next_id;
   d["next_weapon_id"] = s.next_weapon_id;
   put_weapons(d["weapons"].to<JsonArray>(), s);
@@ -132,6 +133,7 @@ bool session_parse(const std::string& json, Session& out)
   s.shooters.clear();
   s.active = d["active"] | 0;
   s.magazine = d["magazine"] | 0;
+  s.mixed = d["mixed"] | false;
   s.next_id = d["next_id"] | 0;
   s.next_weapon_id = d["next_weapon_id"] | 2;
   s.weapons.clear();

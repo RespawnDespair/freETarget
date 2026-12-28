@@ -106,8 +106,8 @@ Good to know:
 - **The target is also deaf for a moment when someone opens History or saves something on another phone.** Do that between turns.
 - A card holds 100 shots. Then the target stops and asks for a new card. Press Stop when you leave it on without shooting:
   every loud noise counts as a shot without a position.
-- Several people taking turns each have their own card and weapon; both change along when you switch. Set the shots per
-  turn in New session, and the target says who is next. Someone who comes later: Settings, Shooters.
+- Several people taking turns each have their own card and weapon, which change along when you switch.
+  An empty card becomes the same kind as in the turn before. Set the shots per turn in New session, and the target says who is next. Someone who comes later: Settings, Shooters.
 - The next time, New session is filled in as it was. Begin moves the open cards to the history.
 
 ## Adding a card

@@ -143,6 +143,11 @@ Error Session::switch_to(uint16_t id)
   }
   if ( id != active )
   {
+    Card& next = find(id)->card;
+    if ( !mixed && !next.worth_saving() )
+    {
+      next.card_id = find(active)->card.card_id;       // most likely the same kind of paper as the turn before
+    }
     active = id;
     begin(Mode::Stopped);
   }
@@ -231,6 +236,7 @@ Error Session::begin_session(const std::vector<Place>& places, int size, int64_t
   }
   active = places[0].shooter;
   magazine = (uint16_t)size;
+  mixed = std::any_of(places.begin(), places.end(), [&](const Place& p) { return p.card_id != places[0].card_id; });
   begin(Mode::Stopped);
   return Error::None;
 }

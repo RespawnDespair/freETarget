@@ -57,6 +57,7 @@ public:
   uint16_t active = 1;
   uint16_t proposed = 0;        // next shooter after a full magazine, 0 if none
   uint16_t magazine = 0;        // 0: off
+  bool     mixed = false;       // this session began with different kinds of cards: then they stay as chosen
   uint16_t next_id = 2;
   uint16_t next_weapon_id = 2;
   std::vector<Shooter> shooters = {{1, "", false, {}}};
@@ -72,7 +73,7 @@ public:
   Error start();
   Error stop();
   Error test();
-  Error switch_to(uint16_t shooter);
+  Error switch_to(uint16_t shooter);                 // an empty card becomes the same type as the one before
   Error new_card(const std::string& card_id, int64_t now_ms, bool history_full, std::optional<Card>& finished);
   Error change_card(const std::string& card_id);     // another type: the shots stay, measuring goes on
   Error change_weapon(uint16_t weapon);              // of the open card
