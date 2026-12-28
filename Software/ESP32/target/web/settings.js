@@ -1,5 +1,7 @@
 import { cardPicture, createCardView, shooterLabel } from './card_view.js';
 import { openCard, readCardFile, saveCardFile } from './card_edit.js';
+import { openFigures } from './figure_edit.js';
+import { figuresOf } from './figures.js';
 import { partsOf } from './make_card.js';
 import { shiftCard } from './scoring.js';
 import { scoreOf } from './shoot.js';
@@ -58,7 +60,8 @@ export function showSettings(app, main) {
 
   // A card made here has its own place on the paper already.
   function own(c) {
-    return h('div', { class: 'grid' }, partsOf(c, 'en') && button(t('change_own_card'), () => openCard(app, c)), button(t('card_to_file'), () => saveCardFile(app, c)),
+    const change = figuresOf(c, 'en') ? openFigures : partsOf(c, 'en') && openCard;
+    return h('div', { class: 'grid' }, change && button(t('change_own_card'), () => change(app, c)), button(t('card_to_file'), () => saveCardFile(app, c)),
       button(t('remove_card'), () => confirm(t('remove_card_sure', { name: app.cardName(c) }), t('remove_card'), () => app.act('card_remove', { id: c.id }))));
   }
 
@@ -69,7 +72,7 @@ export function showSettings(app, main) {
       h('button', { type: 'button', class: 'choice', 'aria-expanded': String(c.id === card), 'data-key': c.id, onclick: () => { card = c.id; show(); } },
         cardPicture(shiftCard(c, app.state.margins[c.id])), h('span', {}, app.cardName(c), h('small', {}, `${number(c.width, 0)} × ${number(c.height, 0)} mm`))),
       c.id === card && (app.own.has(c.id) ? own(c) : print(c))]),
-      button(t('add_card'), () => openCard(app), { class: 'main' }), button(t('card_from_file'), () => file.click()));
+      button(t('add_card'), () => openCard(app), { class: 'main' }), button(t('add_figures'), () => openFigures(app), { class: 'main' }), button(t('card_from_file'), () => file.click()));
   }
 
   // Leaving a field saves it, also when the tap goes to another tab or card.

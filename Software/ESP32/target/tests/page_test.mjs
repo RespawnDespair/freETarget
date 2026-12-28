@@ -195,7 +195,7 @@ try {
   });
   await step('a card of your own', async () => {
     const set = async (key, text) => { await a.run(`document.querySelector('[data-key="${key}"]').focus()`); await a.send('Input.insertText', { text }); };
-    await a.tap('Settings'); await a.tap('Card types'); await a.tap('Add a card'); await a.text('Number of targets'); await a.picture('card-new', true);
+    await a.tap('Settings'); await a.tap('Card types'); await a.tap('Add a ring card'); await a.text('Number of targets'); await a.picture('card-new', true);
     assert.ok(await a.run(`document.querySelector('section').clientWidth > 340 && getComputedStyle(document.querySelector('section')).userSelect !== 'none'`), 'not in the style of a card');
     await a.tap('Save'); await a.text('Fill in the name');
     for (const [key, text] of Object.entries({ name: '17 x 17 <b>', width: '170', height: '170', outer_points: '6', outer: '47,5', inner_points: '10', inner: '50', black: '20' })) await set(key, text);
@@ -225,6 +225,48 @@ try {
     await shot(-32, 33); await a.until(`document.querySelector('.score .last')?.innerText === '10'`); await a.picture('own-card-shot');
     await a.run(`document.querySelector('[data-key="change_card"]').click()`); await a.run(`document.querySelector('dialog [data-key="air-rifle-10m"]').click()`); await sleep(200);
   });
+  await step('a card with figures, from a photo', async () => {
+    const set = async (key, text) => { await a.run(`(() => { const e = document.querySelector('[data-key="${key}"]'); e.focus(); e.select(); })()`); await a.send('Input.insertText', { text }); await a.run('document.activeElement.blur()'); };
+    const own = async () => JSON.parse(await target.ask('cards'));
+    // a photo of 700 x 800: paper of 140 mm from 70, 90 to 630, 650 on a dark table, with two red figures and shadow to the right
+    await a.run(`(async () => { const c = document.createElement('canvas'); c.width = 700; c.height = 800; const g = c.getContext('2d');
+      g.fillStyle = '#3a2d22'; g.fillRect(0, 0, 700, 800); g.fillStyle = '#f6f1e6'; g.fillRect(70, 90, 560, 560);
+      const shape = (l) => { g.beginPath(); l.forEach(([x, y], i) => g[i ? 'lineTo' : 'moveTo'](70 + 4 * x, 90 + 4 * y)); g.closePath(); g.fillStyle = '#d8402c'; g.fill(); };
+      shape([[20, 20], [60, 20], [60, 30], [30, 30], [30, 60], [20, 60]]); g.beginPath(); g.arc(70 + 4 * 95, 90 + 4 * 90, 60, 0, 7); g.fill();
+      g.fillStyle = '#111'; g.font = '20px sans-serif'; g.fillText('5', 445, 455); const l = g.createLinearGradient(0, 0, 700, 0); l.addColorStop(0, 'rgb(0 0 0 / 0)'); l.addColorStop(1, 'rgb(0 0 0 / 0.4)'); g.fillStyle = l; g.fillRect(0, 0, 700, 800);
+      const file = new File([await new Promise((r) => c.toBlob(r, 'image/jpeg', 0.9))], 'card.jpg');
+      HTMLInputElement.prototype.click = function () { if (this.type !== 'file') return HTMLElement.prototype.click.call(this); const d = new DataTransfer(); d.items.add(file); this.files = d.files; this.dispatchEvent(new Event('change')); }; })()`);
+    const mouse = async (points) => { for (const [i, [x, y]] of points.entries()) await a.send('Input.dispatchMouseEvent', { type: i === 0 ? 'mousePressed' : 'mouseMoved', x, y, button: 'left', buttons: 1, clickCount: 1 });
+      const [x, y] = points.at(-1); await a.send('Input.dispatchMouseEvent', { type: 'mouseReleased', x, y, button: 'left', clickCount: 1 }); };
+    const box = (find) => a.run(`(() => { const e = document.querySelector('${find}'); e.scrollIntoView({ block: 'center' }); const b = e.getBoundingClientRect(); return { x: b.x, y: b.y, w: b.width, h: b.height }; })()`);
+    const corners = async () => { const b = await box('.photo svg'), at = (x, y) => [b.x + (x / 700) * b.w, b.y + (y / 800) * b.h];
+      for (const [from, to] of [[[70, 80], [70, 90]], [[630, 80], [630, 90]], [[630, 720], [630, 650]], [[70, 720], [70, 650]]]) await mouse([at(...from), at(...to)]); };
+    const tap = async (x, y) => { const b = await box('.example svg'); await mouse([[b.x + (x / 140) * b.w, b.y + (y / 140) * b.h]]); await sleep(250); };
+
+    await a.tap('Settings'); await a.tap('Card types'); await a.tap('Add a card with figures'); await a.text('Choose a photo first');
+    await a.tap('Choose or take a photo'); await a.text('Fill in the size of the paper first'); await set('width', '140'); await set('height', '140'); await set('name', 'Planes');
+    await a.tap('Choose or take a photo'); await a.text('Put the four circles'); await corners();
+    { const p = await box('.photo svg'), at = { x: p.x + 0.1 * p.w, y: p.y + (90 / 800) * p.h, button: 'left', clickCount: 1 }; await a.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at }); await a.picture('photo-corners', true); await a.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at }); }
+    await a.tap('Corners are right'); await a.text('Tap a figure');
+    await tap(120, 20); await a.text('No figure found here'); await tap(25, 25); await tap(95, 90); await tap(40, 25);
+    assert.equal(await a.run(`document.querySelectorAll('.example polygon').length`), 2, 'a figure that is there already is chosen, not found again');
+    await a.tap('Save'); await a.text('Give every figure its points'); await set('points0', '7'); await set('points1', '5'); await a.picture('figures', true);
+    await a.tap('Back'); await a.tap('Add a card with figures'); await a.until(`document.querySelectorAll('.example polygon').length === 2`);                // not lost
+    await tap(25, 25); await a.tap('Adjust the outline of figure 1'); await a.picture('figure-adjust', true);
+    const n = await a.run(`document.querySelectorAll('.example circle').length`), b = await box('.example svg'), c0 = await a.run(`(() => { const b = document.querySelector('.example circle').getBoundingClientRect(); return [b.x + b.width / 2, b.y + b.height / 2]; })()`);
+    await mouse([c0, [c0[0] + b.w / 20, c0[1]]]); await a.tap('Add a point'); assert.equal(await a.run(`document.querySelectorAll('.example circle').length`), n + 1); await a.tap('Remove this point'); await a.tap('Outline is right');
+    await a.tap('Save'); await a.text('Saved'); await a.text('Planes');
+    let c = (await own()).at(-1); assert.deepEqual(c.targets.map((x) => x.points), [7, 5]);
+    assert.ok(Math.abs(c.targets[1].x - 25) < 0.6 && Math.abs(c.targets[1].y + 20) < 0.6 && Math.abs(Math.max(...c.targets[1].outline) - 15) < 0.6, JSON.stringify(c.targets[1]));
+    await a.run(`document.querySelector('[data-key="${c.id}"]').click()`); await a.tap('Change'); await a.text('For new figures, choose a photo first'); await set('points1', '6'); await a.tap('Save'); await a.text('Saved');
+    c = (await own()).at(-1); assert.deepEqual(c.targets.map((x) => x.points), [7, 6]);
+    // the same photo under a ring card
+    await a.tap('Add a ring card'); await a.run(`document.querySelector('details').open = true`); await set('width', '140'); await set('height', '140'); await a.tap('Choose or take a photo'); await a.text('Put the four circles'); await corners(); await a.tap('Corners are right');
+    await a.until(`!!document.querySelector('.example image')`); await a.picture('ring-photo', true); await a.tap('Back');
+    await a.tap('Back'); await a.run(`document.querySelector('[data-key="change_card"]').click()`); await a.tap('Planes'); await a.until(`document.querySelector('[data-key="change_card"]').innerText.includes('Planes')`);
+    await shot(25, -20); await a.until(`document.querySelector('.score .last')?.innerText === '6'`); assert.ok((await a.run(`document.querySelector('.score').innerText`)).match(/\n6\s*2 shots/), 'the shot in the hollow of the L counts for nothing'); await a.picture('figures-shot'); await a.tap('Anna carries on');
+    await a.run(`document.querySelector('[data-key="change_card"]').click()`); await a.run(`document.querySelector('dialog [data-key="air-rifle-10m"]').click()`); await sleep(200);
+  });
   await step('new session', async () => {
     await b.tap('Stop'); await b.tap('Nieuwe sessie'); await b.text('Wie schiet er?'); await b.picture('session', true);
     await b.tap('Schutter toevoegen'); await b.type('shooter_name', 'Kim'); await b.tap('Opslaan'); await b.until(`!!document.querySelector('[data-key="joins3"]')?.checked`);
@@ -249,7 +291,8 @@ try {
   await step('dark, and asleep in between', async () => {
     const c = await phone(320, 568, 'nl', true); await shot(10, 10); await shot(2, 4); await c.text('Laatste schot'); await c.picture('shoot'); await c.tap('Instellingen'); await c.picture('settings'); await c.tap('Wapens'); await c.picture('settings-weapons'); await c.tap('Kaartsoorten'); await c.picture('settings-cards');
     assert.ok(await c.run(`(() => { const x = document.querySelector('.tabs'); return x.scrollWidth <= x.clientWidth; })()`), 'every tab in sight on a small phone');
-    await c.tap('Kaartsoorten'); await c.tap('Kaart toevoegen'); await c.text('Aantal doelen'); await c.run(`document.querySelector('details').open = true`); await c.picture('card-new', true); await c.tap('Terug');
+    await c.tap('Kaartsoorten'); await c.tap('Ringkaart toevoegen'); await c.text('Aantal doelen'); await c.run(`document.querySelector('details').open = true`); await c.picture('card-new', true); await c.tap('Terug');
+    await c.tap('Kaart met figuren toevoegen'); await c.text('Kies eerst een foto'); await c.picture('figures-new', true); await c.tap('Terug');
   });
   await step('connection lost and back', async () => {
     target.stop(); await sleep(3800); await a.text('No connection'); await a.picture('lost');

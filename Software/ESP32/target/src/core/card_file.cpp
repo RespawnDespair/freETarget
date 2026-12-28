@@ -45,6 +45,25 @@ static bool copy_target(JsonObjectConst from, JsonObject to)
       to[k] = v;
     }
   }
+  if ( !from["outline"].isNull() )                  // a figure: x and y of each corner in turn
+  {
+    JsonArrayConst outline = from["outline"];
+    int            points = from["points"].is<int>() ? from["points"].as<int>() : 0;
+    if ( (points < 1) || (points > 100) || (outline.size() < 6) || (outline.size() > 64) || (outline.size() % 2) )
+    {
+      return false;
+    }
+    to["points"] = points;
+    for (JsonVariantConst p : outline)
+    {
+      if ( !size(p, -1000, 1000, v) )
+      {
+        return false;
+      }
+      to["outline"].add(std::round(v * 10) / 10);
+    }
+    return true;
+  }
   JsonArrayConst rings = from["rings"];
   std::set<int>  seen;
   if ( (rings.size() < 1) || (rings.size() > 20) )
@@ -93,7 +112,7 @@ std::string clean_card(const std::string& json, const std::string& id)
     out[k] = v;
   }
   JsonArrayConst targets = in["targets"];
-  if ( (targets.size() < 1) || (targets.size() > 9) )
+  if ( (targets.size() < 1) || (targets.size() > 20) )
   {
     return "";
   }

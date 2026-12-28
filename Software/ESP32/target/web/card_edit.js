@@ -1,7 +1,8 @@
 // Making or changing a ring card: sizes in, and a picture that changes along.
 import { act } from './api.js';
-import { drawCard } from './card_view.js';
+import { drawCard, svgNode } from './card_view.js';
 import { buildCard, layout, outside, partsOf, ringsBetween } from './make_card.js';
+import { photoStep } from './photo.js';
 import { checkCard } from './scoring.js';
 import { button, field, fill, h, lang, number, parse, t, toast } from './ui.js';
 
@@ -31,7 +32,7 @@ export async function readCardFile(app, file) {
 export function showCardEdit(app, main) {
   const card = start, parts = card && partsOf(card, lang()), inputs = {}, between = new Map();
   const known = parts ? [...parts.measured] : [], first = known[0], last = known.at(-1);
-  let targets = parts?.targets ?? layout(1, EXAMPLE.width, EXAMPLE.height), moved = !!parts, chosen = 0, held = null;
+  let targets = parts?.targets ?? layout(1, EXAMPLE.width, EXAMPLE.height), moved = !!parts, chosen = 0, held = null, photo = null;
   for (const [points, diameter] of known.slice(1, -1)) between.set(points, number(diameter, 2));
 
   const input = (key, value, example) => {
@@ -73,6 +74,11 @@ export function showCardEdit(app, main) {
     const c = buildCard(r.parts);
     svg.setAttribute('viewBox', `${-width / 2} ${-height / 2} ${width} ${height}`);
     drawCard(svg, c, [], { calibre: 1, px: svg.clientWidth || 260 });
+    if (photo) {                                                        // lines over the photo, to compare them with the print
+      const mm = width / (svg.clientWidth || 260);
+      svg.replaceChildren(svgNode('image', { href: photo.url, x: -width / 2, y: -height / 2, width, height, preserveAspectRatio: 'none' }),
+        ...c.targets.flatMap((x) => x.rings.map((ring) => svgNode('circle', { cx: x.x, cy: -x.y, r: ring.diameter / 2, fill: 'none', stroke: '#1f8fff', 'stroke-width': 1.5 * mm }))));
+    }
     if (targets.length > 1) {
       const ring = document.createElementNS(SVG, 'circle'), mm = width / (svg.clientWidth || 260);
       for (const [k, value] of Object.entries({ cx: c.targets[chosen].x, cy: -c.targets[chosen].y, r: r.list[0].diameter / 2 + 2 * mm, fill: 'none', stroke: '#1f8fff', 'stroke-width': 2.5 * mm })) ring.setAttribute(k, value);
@@ -118,6 +124,10 @@ export function showCardEdit(app, main) {
   });
   for (const e of ['pointerup', 'pointercancel']) svg.addEventListener(e, () => { held = null; });
 
+  const size = () => { const r = read(); return r.missing.concat(r.bad).some((k) => k === 'width' || k === 'height') ? null : { width: r.parts.width, height: r.parts.height }; };
+  const under = h('details', {}, h('summary', {}, t('photo_under')), h('p', { class: 'hint' }, t('photo_under_hint')),
+    photoStep({ size, done: (p) => { photo = p; svg.classList.add('large'); draw(); svg.scrollIntoView({ block: 'center' }); } }));
+
   const count = h('select', { 'data-key': 'count', onchange: () => {
     const { width, height } = read().parts;
     targets = layout(Number(count.value), width, height); moved = false; chosen = 0;
@@ -142,7 +152,7 @@ export function showCardEdit(app, main) {
     app.go('settings');
   }, { class: 'main' });
 
-  main.append(h('div', { class: 'example' }, svg), h('p', { class: 'hint' }, t('card_example_hint')), warn,
+  main.append(h('div', { class: 'example' }, svg), h('p', { class: 'hint' }, t('card_example_hint')), warn, under,
     h('section', {}, field(t('name'), input('name', parts?.name)), h('div', { class: 'grid' }, field(t('paper_width'), input('width', parts?.width, EXAMPLE.width)), field(t('paper_height'), input('height', parts?.height, EXAMPLE.height)))),
     h('section', {}, h('h2', {}, t('rings')), h('p', { class: 'hint' }, t('rings_hint')),
       h('div', { class: 'grid' }, field(t('outer_points'), input('outer_points', first?.[0], EXAMPLE.outer_points)), field(t('outer'), input('outer', first?.[1], EXAMPLE.outer)),

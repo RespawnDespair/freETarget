@@ -1,6 +1,7 @@
 import { act, ask, follow } from './api.js';
 import { button, fill, h, lang, setLang, t, toast } from './ui.js';
 import { showCardEdit } from './card_edit.js';
+import { showFigureEdit } from './figure_edit.js';
 import { showHistory } from './history.js';
 import { showMics } from './mics.js';
 import { showAlign, showSettings } from './settings.js';
@@ -8,8 +9,8 @@ import { showSession } from './session.js';
 import { showShoot } from './shoot.js';
 
 const main = document.getElementById('main'), head = document.getElementById('head'), notice = document.getElementById('notice');
-const VIEWS = { shoot: showShoot, history: showHistory, settings: showSettings, session: showSession, edit: showCardEdit, mics: showMics, align: showAlign };
-const TITLES = { history: () => t('history'), settings: () => t('settings'), session: () => t('new_session'), edit: () => t('card_edit'), mics: () => t('microphones'), align: () => t('align') };
+const VIEWS = { shoot: showShoot, history: showHistory, settings: showSettings, session: showSession, edit: showCardEdit, figures: showFigureEdit, mics: showMics, align: showAlign };
+const TITLES = { history: () => t('history'), settings: () => t('settings'), session: () => t('new_session'), edit: () => t('card_edit'), figures: () => t('figure_card'), mics: () => t('microphones'), align: () => t('align') };
 
 const app = {
   state: null, cards: new Map(), own: new Set(), ownRev: undefined, connected: true, name: '', view: null,
@@ -41,7 +42,7 @@ function render() {
   const status = h('p', { class: 'status', role: 'status' }, h('span', { class: 'light', 'aria-hidden': 'true' }),
     !app.connected ? t('no_connection') : s ? t('mode_' + s.mode) : t('connecting'));
   fill(head, app.name && app.name !== 'shoot'
-    ? [button(t('back'), () => app.go(['mics', 'align', 'edit'].includes(app.name) ? 'settings' : 'shoot'), { class: 'plain' }), h('h1', {}, TITLES[app.name]()), app.name === 'settings' && otherLanguage()]
+    ? [button(t('back'), () => app.go(['mics', 'align', 'edit', 'figures'].includes(app.name) ? 'settings' : 'shoot'), { class: 'plain' }), h('h1', {}, TITLES[app.name]()), app.name === 'settings' && otherLanguage()]
     : [status, h('nav', {}, button(t('history'), () => app.go('history'), { class: 'plain' }), button(t('settings'), () => app.go('settings'), { class: 'plain' }))]);
   const messages = [];
   if (app.name !== 'shoot' && (mode === 'lost' || mode === 'stopped')) messages.push([status, mode]);

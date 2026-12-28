@@ -47,6 +47,7 @@ export function buildCard({ name, width, height, black, white, measured, targets
 
 // null: made elsewhere, in a way this screen cannot show.
 export function partsOf(card, lang) {
+  if (!card.targets.every((x) => x.rings)) return null;
   const first = card.targets[0], same = (t) => t.black === first.black && t.white === first.white && JSON.stringify(t.rings) === JSON.stringify(first.rings);
   const points = first.rings.map((r) => r.points).sort((a, b) => a - b);
   if (!card.targets.every(same) || points.some((p, i) => p !== points[0] + i)) return null;
@@ -54,9 +55,10 @@ export function partsOf(card, lang) {
     targets: card.targets.map((t) => ({ left: round(t.x + card.width / 2), top: round(card.height / 2 - t.y) })) };
 }
 
-// Is there a ring, partly, where the target does not measure?
+// Is there a ring or a figure, partly, where the target does not measure?
 export function outside(card, opening, isRound) {
   return card.targets.some((t) => {
+    if (t.outline) return t.outline.some((v, i, all) => i % 2 === 0 && (isRound ? Math.hypot(t.x + v, t.y + all[i + 1]) : Math.max(Math.abs(t.x + v), Math.abs(t.y + all[i + 1]))) > opening / 2);
     const r = Math.max(...t.rings.map((x) => x.diameter)) / 2;
     return (isRound ? Math.hypot(t.x, t.y) : Math.max(Math.abs(t.x), Math.abs(t.y))) + r > opening / 2;
   });

@@ -1,5 +1,7 @@
 // Draws a card with its shots, and lets fingers zoom and move it.
 // A view: size of the card in mm, width on the screen in px, zoom, and the card position in the middle of the screen.
+import { labelPlace } from './figures.js';
+
 const SVG = 'http://www.w3.org/2000/svg';
 const MAX_ZOOM = 8;
 
@@ -33,17 +35,31 @@ export function zoomAt(v, finger, factor) {
 
 export const shooterLabel = (shooter, t) => shooter.name || t('shooter_number', { n: shooter.id });
 
-function el(name, attributes, text) {
+export function svgNode(name, attributes, text) {
   const e = document.createElementNS(SVG, name);
   for (const [k, value] of Object.entries(attributes)) e.setAttribute(k, value);
   if (text !== undefined) e.textContent = text;
   return e;
 }
 
+const el = svgNode;
+
 // Colours are attributes, not CSS, because the same drawing is also saved as a picture.
 const PAPER = '#fdfdfb', INK = '#16181a', LAST = '#ff6a13', EARLIER = '#1f8fff';
 
+// A figure: grey, so the colours of the shots stand out on it.
+function drawFigure(t, mm, numbers) {
+  const xy = (_, i) => i % 2 === 0, line = Math.max(0.25, 0.8 * mm);
+  const out = [el('polygon', { points: t.outline.map((v, i) => (xy(v, i) ? t.x + v : -t.y - v)).join(' '), fill: '#c3c9cc', 'fill-rule': 'evenodd', stroke: INK, 'stroke-width': line, 'stroke-linejoin': 'round' })];
+  if (numbers) {
+    const p = labelPlace(t.outline), size = Math.min(5, Math.max(2, p.room * 1.1));
+    out.push(el('text', { x: t.x + p.x, y: -t.y - p.y + size * 0.36, 'font-size': size, 'text-anchor': 'middle', fill: INK, opacity: 0.75 }, t.points));
+  }
+  return out;
+}
+
 function drawTarget(t, mm, numbers) {
+  if (t.outline) return drawFigure(t, mm, numbers);
   const line = Math.max(0.25, 0.6 * mm);        // still visible in a small picture
   const out = [];
   const rings = [...t.rings].sort((a, b) => b.diameter - a.diameter);

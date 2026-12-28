@@ -271,6 +271,7 @@ targets; stage 1 only draws and scores rings.
 - A shot belongs to the nearest target (as in the official firmware) but keeps its true place on the card.
 - **Scoring:** a hit counts for the highest ring its edge touches: distance to the centre minus half the calibre
   is at most the radius of the ring. The calibre is that of the weapon (see below).
+- **Figures** (stage 2) have one number of points each; see there.
 - **Whole points only.** With a few mm of error, decimals would promise what is not measured. Near a line a shot can be one point off; the settings page says so.
 - **The first card is the one Jelle shoots at**, shown above. Rings 1, 10 (the edge of the black), 11 and 12 were measured by Jelle; 2 to 9 are calculated, since a photo shows
   that rings 1 to 10 are evenly spaced. An official 10 m air-rifle card (ring 1 45.5 mm, 2.5 mm between rings, black 30.5 mm) is included as the second one.
@@ -344,17 +345,23 @@ is divided with room for two firmware versions, so updating over WiFi (stage 4) 
 - The page warns when a ring lies outside the opening of the frame, because the target does not measure there. Saving stays possible.
 - Own cards can be changed, removed, saved as a file and read from a file of someone else. The two cards of the firmware cannot be changed.
   A card with shots on an open card cannot be removed. A finished card keeps its own copy, so old scores never change.
-- The target checks every card itself and stores only the known fields: at most 20 own cards, 9 targets, 20 rings, sizes up to 1000 mm. It gives the `id`: `own-1`, `own-2`, ...
+- The target checks every card itself and stores only the known fields: at most 20 own cards, 20 targets, 20 rings, sizes up to 1000 mm. It gives the `id`: `own-1`, `own-2`, ...
 - Own cards are not in the state but at `/api/cards`; the state has a number that changes with them.
 
-**Step 2, from a photo, and step 3, silhouettes:** as below; both use the screen of step 1.
+**Steps 2 and 3, figures from a photo (approved by Jelle, 28 December 2026).** Built together, because figures need the photo.
 
-Add a card on the phone: choose or take a photo, tap the four corners and enter the size (this removes perspective),
-tap the centre, drag the outer ring, give the number of rings, name it, save. The phone does the work; the target stores the result.
-Ring sizes can also be typed in. Copy a target to make a five-target card. Silhouettes: tap the outline, then hit/miss or points per zone.
-A card can be saved as a file and given to someone else. The page warns when a target lies outside the opening.
+- Settings, Card types, Add a card with figures. Fill in the size of the paper, choose or take a photo of an empty card, put four corners on the corners
+  of the paper. The page straightens the photo, so sizes are right. The phone does the work; the photo itself is not sent or kept.
+- **Tap a figure:** the page looks for print around the tap, against the colour of the paper, and draws its outline. Printed numbers and black edges belong to
+  the figure, thin loose lines do not. Not good enough? Drag the points, add or remove one. Nothing found? Draw one from a simple shape.
+- **Scoring:** every figure has its own points, as printed on the card. A shot whose edge touches a figure gets its points, beside all figures is 0.
+  Touches it two: the highest. Only hit or miss: give every figure 1 point.
+- Choosing, changing, removing, sharing and the warning about the opening work as for ring cards. Without its photo a card can still be changed.
+- **A ring card can have such a photo underneath as well,** to see whether the rings that were filled in lie on the printed ones.
+- In the card file a target has either `rings`, or `points` and `outline`: x and y of each point in turn, in mm from the place of the target.
+  At most 20 targets on a card, and 32 points on an outline.
 
-Still open: how Jelle wants silhouettes to score, and which cards come first. Five-target cards may not fit the round
+Five-target cards may not fit the round
 140 mm window and the 90 mm paper strip of the box; the page can warn, not solve it.
 
 ### Stage 3: the box

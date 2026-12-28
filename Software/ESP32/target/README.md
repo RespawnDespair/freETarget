@@ -113,7 +113,7 @@ Good to know:
 ## Adding a card
 
 Two cards are included: 12 rings on 14 × 14 cm, and the official 10 m air rifle card. For another ring card: Settings,
-Card types, Add a card.
+Card types, Add a ring card.
 
 1. Fill in the size of the paper, and the points and size of the outer and the inner ring. Measure across the whole ring.
    The rings in between are evenly spaced by themselves; is one different, fill in its size under Rings in between.
@@ -122,8 +122,18 @@ Card types, Add a card.
 3. The page warns when a ring lies outside the opening of your frame: the target does not measure there.
 
 A card can be saved as a file, for someone else to read in on the same page. There is room for 20 cards of your own.
-Several targets on one card work in the drawing and the score, but have not been shot at. Silhouettes, and making a card
-from a photo, do not work yet.
+Under Compare with a photo your rings are drawn over a photo of the card, to see whether they lie on the print.
+
+For planes, discs, animals and other figures: Settings, Card types, Add a card with figures.
+
+1. Fill in the size of the paper. Take a photo of an empty card, straight from above and in even light, and put the four
+   circles on the corners of the paper. The page straightens the photo. It stays on your phone.
+2. Tap each figure. Its outline is found by itself, from the print around your finger. Adjust the outline by dragging its
+   points, or draw a figure yourself.
+3. Fill in the points printed on each figure. A shot counts when the edge of the hole touches the figure; beside all
+   figures is 0. Only hit or miss? Give every figure 1 point.
+
+Cards with several targets or with figures work in the drawing and the score, but have not been shot at yet.
 
 To build a card into the firmware, put its file in `web/cards`, its name, which is also its `id`, in
 `web/cards/index.json`, and run `python3 tools/build_web.py`, `tests/run.sh` and `./build.sh --upload`.

@@ -218,6 +218,32 @@ TEST(own_cards)
   CHECK(json(t.own_cards()).size() == 20 && act(t, add_card(own_card("x"))) == "too_many_cards");
 }
 
+static std::string figure(const std::string& outline, const std::string& points = "5")
+{
+  return R"(,"targets":[{"x":-20.5,"y":3,"junk":1,"points":)" + points + R"(,"outline":)" + outline + "}]";
+}
+
+TEST(cards_with_figures)
+{
+  Folder f; Store st(f.path); Target t(st, CARDS, 1);
+  std::string most = "[0,0", over;
+  for (int i = 1; i != 32; i++) most += "," + std::to_string(i) + ".26,-7";
+  over = most + ",1,1]"; most += "]";
+  CHECK(act(t, add_card(own_card("Planes", figure("[-10,-5.04,10,-5,0,12.5]")))) == "ok" && act(t, add_card(own_card("Many", figure(most, "100")))) == "ok");
+  JsonDocument d = json(t.own_cards());
+  JsonObject   o = d[0]["targets"][0];
+  CHECK(o["x"] == -20.5 && o["points"] == 5 && o["outline"].size() == 6 && o["outline"][1] == -5 && o["outline"][5] == 12.5 && o["rings"].isNull() && o["junk"].isNull());
+  CHECK(d[1]["targets"][0]["outline"].size() == 64);
+  for (const std::string& bad : {figure("[0,0,1,1]"), figure("[0,0,1,1,2,2,3]"), figure("[0,0,1,1,2,\"2\"]"), figure("[0,0,1,1,2,2000]"), figure("5"), figure(over),
+                                 figure("[0,0,1,1,2,0]", "0"), figure("[0,0,1,1,2,0]", "101"), figure("[0,0,1,1,2,0]", "1.5"), figure("[0,0,1,1,2,0]", "null")})
+    CHECK(act(t, add_card(own_card("x", bad))) == "bad_card");
+  std::string one = R"({"x":0,"y":0,"points":1,"outline":[0,0,5,0,0,5]})", all;
+  for (int i = 0; i != 20; i++) all += (i ? "," : "") + one;
+  CHECK(act(t, add_card(own_card("x", ",\"targets\":[" + all + "]"))) == "ok" && act(t, add_card(own_card("x", ",\"targets\":[" + all + "," + one + "]"))) == "bad_card");
+  CHECK(act(t, R"({"do":"new_card","card":"own-1"})") == "ok" && shoot(t));
+  CHECK(json(t.state())["shooters"][0]["card"]["id"] == "own-1");
+}
+
 TEST(cards_that_make_no_sense)
 {
   Folder f; Store st(f.path); Target t(st, CARDS, 1);

@@ -113,6 +113,15 @@ def main():
         assert len(own()) == len(had) + 1 and new["targets"] == card["targets"] and new["id"].startswith("own-"), new
         assert t.act("change_card", card=new["id"]) == "ok" and t.act("card_remove", id=new["id"]) == "ok" and own() == had
 
+    def figures():
+        had = json.loads(t.ask("GET", "/api/cards")[1])
+        card = {"format": 1, "id": "x", "name": {"en": "Test", "nl": "Test"}, "width": 170, "height": 170,
+                "targets": [{"x": i - 10, "y": 10 - i, "points": i + 1, "outline": [-10.1 - k / 10 for k in range(64)]} for i in range(20)]}      # the largest there can be
+        assert t.act("card_add", card=card) == "ok"
+        new = json.loads(t.ask("GET", "/api/cards")[1])[-1]
+        assert new["targets"][19]["points"] == 20 and all(abs(a - b) < 0.051 for a, b in zip(new["targets"][3]["outline"], card["targets"][3]["outline"])), new
+        assert t.act("card_remove", id=new["id"]) == "ok" and json.loads(t.ask("GET", "/api/cards")[1]) == had
+
     def session():
         wanted = [{"id": x["id"], "weapon": x["weapon"], "card": x["card"]["id"]} for x in before["shooters"] if not x["away"]]
         assert t.act("session", shooters=[], magazine=0, temperature=8) == "bad_value"
@@ -152,7 +161,7 @@ def main():
         print(f"     slowest answer {slowest[0] * 1000:.0f} ms")
 
     def too_long():
-        status = Target(host).ask("POST", "/api/action", "x" * 9000)[0]
+        status = Target(host).ask("POST", "/api/action", "x" * 25000)[0]
         assert status == 400, status
 
     def app():
@@ -169,7 +178,7 @@ def main():
         assert t.state()["settings"]["X_OFFSET"] == 2.5
 
     try:
-        for f in (state, files, buttons, shooters, weapons, cards, session, settings, mics, many, too_long, app):
+        for f in (state, files, buttons, shooters, weapons, cards, figures, session, settings, mics, many, too_long, app):
             check(f.__name__, f, bad)
     finally:
         t.act("set", **wanted)

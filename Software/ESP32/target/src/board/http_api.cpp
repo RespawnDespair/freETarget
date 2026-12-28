@@ -5,7 +5,7 @@
 #include <Arduino.h>
 #include "esp_http_server.h"
 
-#define LONGEST_REQUEST 8192              // a card with nine targets
+#define LONGEST_REQUEST 24576             // a card with twenty targets
 
 static esp_err_t send_json(httpd_req_t* r, const std::string& s)
 {
