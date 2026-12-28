@@ -93,6 +93,14 @@ class T(unittest.TestCase):
         self.assertEqual((r["status"], r["early"]), ("fair", "N"))
         self.assertAlmostEqual(r["x"], -38, delta=0.3)
 
+    def test_small_deviation_is_repaired_too(self):
+        """45 us te vroeg heet nog 'matig', maar schuift de plek al bijna een centimeter op."""
+        d = hit(-24, -15)
+        r = judge_first(recording([(0, {"W": d["W"] - 45}, 1), (0, d, 20)]), 0)
+        self.assertEqual((r["status"], r["early"]), ("fair", "W"))
+        self.assertAlmostEqual(r["x"], -24, delta=0.3)
+        self.assertAlmostEqual(r["y"], -15, delta=0.3)
+
 
 if __name__ == "__main__":
     unittest.main()

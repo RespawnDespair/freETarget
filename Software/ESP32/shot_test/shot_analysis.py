@@ -122,7 +122,7 @@ def verdict(x, y, res):
     if res <= GOOD_MM:
         return {"status": "good", "reason": "de vier microfoons zijn het eens"}
     if res <= FAIR_MM:
-        return {"status": "fair", "reason": "de microfoons wijken wat van elkaar af"}
+        return {"status": "fair", "reason": "de microfoons wijken wat af, de plek kan een centimeter schelen"}
     return {"status": "bad", "reason": "de microfoons spreken elkaar tegen"}
 
 
@@ -165,7 +165,7 @@ def judge_first(changes, before, temp_c=5.0):
     if len(times) == 4:
         x, y, res = locate(times, speed(temp_c))
         r.update(x=round(x, 1), y=round(y, 1), residual=round(res, 2), early=None, **verdict(x, y, res))
-        fix = repair(p, speed(temp_c)) if r["status"] == "bad" else None
+        fix = repair(p, speed(temp_c)) if res > GOOD_MM else None
         if fix:
             r.update(raw={k: r[k] for k in ("x", "y", "residual")}, status="fair",
                      reason="één microfoon was te vroeg, dat is rechtgezet", **fix)
