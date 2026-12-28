@@ -226,10 +226,18 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
     std::string  card = d["card"] | "";
     JsonDocument all;
     deserializeJson(all, margins_);
-    bool good = card_file(card) != nullptr;
+    const CardFile* file = card_file(card);
+    bool good = (file != nullptr) && (d.size() > 2);
+    if ( file && all[card].isNull() )         // as printed according to the card file
+    {
+      JsonDocument c;
+      deserializeJson(c, file->json);
+      double w = c["width"] | 0.0, h = c["height"] | 0.0, x = c["targets"][0]["x"] | 0.0, y = c["targets"][0]["y"] | 0.0;
+      all[card]["left"] = w / 2 + x, all[card]["right"] = w / 2 - x, all[card]["top"] = h / 2 - y, all[card]["bottom"] = h / 2 + y;
+    }
     for (const char* side : {"left", "right", "top", "bottom"})
     {
-      double v = d[side] | -1.0;
+      double v = d[side].isNull() ? (all[card][side] | -1.0) : (d[side] | -1.0);      // the other sides stay as they are
       good = good && (v > 0) && (v <= 500);
       all[card][side] = std::round(v * 100) / 100;
     }
@@ -377,25 +385,36 @@ std::string Target::state() const
   d["active"] = session.active;
   d["proposed"] = session.proposed;
   d["magazine"] = session.magazine;
-  d["shooters"] = serialized(shooters_json(session));
   d["settings"] = serialized(settings.json(false));
-  d["margins"] = serialized(margins_);
+  d["card_full"] = std::any_of(session.shooters.begin(), session.shooters.end(), [&](const Shooter& s) { return (s.id == session.active) && s.card.full(); });
   d["open"] = settings.wifi_pwd.empty();
   d["clock"] = clock_ != 0;                                            // false: the page should send the time
   d["history_full"] = store_.history_full();
   d["version"] = FIRMWARE_VERSION;
-  return print(d);
+  std::string out = print(d);                  // the long parts by hand: ArduinoJson drops a string above 64 KB without a word
+  out.pop_back();
+  return out + ",\"margins\":" + margins_ + ",\"shooters\":" + shooters_json(session) + "}";
 }
 
 std::string Target::history(uint32_t before, size_t limit)
 {
   std::string out = "[", card;
-  for (uint32_t id : store_.history(before, limit))
+  size_t      found = 0;
+  while ( found < limit )                      // fewer than asked means: there are no more. A damaged one is passed over
   {
-    if ( store_.history_get(id, card) && (card.size() > 2) )
+    std::vector<uint32_t> ids = store_.history(before, limit - found);
+    if ( ids.empty() )
     {
-      out += (out.size() > 1) ? "," : "";
-      out += "{\"id\":" + std::to_string(id) + "," + card.substr(1);
+      break;
+    }
+    before = ids.back();
+    for (uint32_t id : ids)
+    {
+      if ( store_.history_get(id, card) && (card.size() > 2) )
+      {
+        out += found++ ? "," : "";
+        out += "{\"id\":" + std::to_string(id) + "," + card.substr(1);
+      }
     }
   }
   return out + "]";

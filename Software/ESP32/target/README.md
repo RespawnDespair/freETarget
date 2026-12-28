@@ -103,6 +103,9 @@ Good to know:
 - A dot with a question mark is uncertain and does not count until you tap it and say so.
 - "No position" means that the target heard a shot but does not trust the place. It never guesses.
 - Everything is kept on the target, not on the phone, and is meant to survive a power cut (tested with resets so far).
+- **The target is also deaf for a moment when someone opens History or saves something on another phone.** Do that between turns.
+- A card holds 100 shots. Then the target stops and asks for a new card. Press Stop when you leave it on without shooting:
+  every loud noise counts as a shot without a position.
 - Several people taking turns each have their own card. Set the shots per turn, and the target says who is next.
 
 ## Adding a card
@@ -148,8 +151,9 @@ listens to GPIO 10 to 13 instead of the microphones: put the ordinary firmware b
 | | |
 |---|---|
 | Measuring and arithmetic with a laptop | 33 pellets: every shot was heard. On three cards, 20 of 22 places within about 3 mm, recalculated afterwards with the correction that was designed on some of those same shots |
-| This firmware, with played recordings | 200 of 200 timed within 1 µs with four busy visitors on the page; all 56 recordings get the right outcome and place |
-| Keeping everything | 12 of 12 resets while saving lost nothing |
+| Timing next to WiFi, with played recordings | 200 of 200 within 1 µs with four busy visitors on the page, measured before the rest of the firmware was built |
+| The whole firmware, with played recordings | all 56 recordings get the right outcome and place |
+| Keeping everything | 12 of 12 resets while the raw recording was being saved lost nothing. A reset while a card itself is written is only tested on a computer |
 | The page | in Chrome in two phone sizes; looked at and approved by Jelle |
 | **Not proven: shooting with this firmware** | no live pellet yet |
 | **Not proven: its own hotspot** | all tests so far used a home network |

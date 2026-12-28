@@ -6,7 +6,9 @@
 #include <vector>
 
 enum class Mode : uint8_t { Ready, Stopped, Testing };
-enum class Error : uint8_t { None, UnknownShooter, UnknownShot, HistoryFull, BadValue };
+enum class Error : uint8_t { None, UnknownShooter, UnknownShot, HistoryFull, BadValue, CardFull };
+
+static const size_t MOST_SHOTS = 100;   // on one card; more is noise, and would make the page slow
 
 struct Shot
 {
@@ -24,6 +26,7 @@ struct Card
   int64_t     started_ms = 0;
   std::vector<Shot> shots;
   bool worth_saving() const;
+  bool full() const { return shots.size() >= MOST_SHOTS; }
 };
 
 struct Shooter

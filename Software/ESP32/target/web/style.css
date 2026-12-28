@@ -93,13 +93,14 @@ main.shoot { padding-bottom: 104px; }
 
 .tabs { display: flex; gap: 2px; padding: 4px; background: var(--surface); border-radius: calc(var(--radius) + 4px); overflow-x: auto; }
 .tabs button { flex: 1 0 auto; min-height: 44px; padding: 6px 9px; border-color: transparent; font-size: 0.94rem; }
+@media (max-width: 374px) { .tabs button { padding: 6px 4px; font-size: 0.86rem; } }
 .tabs [aria-current] { background: var(--ink); color: var(--surface); }
 section { background: var(--surface); border-radius: var(--radius); padding: 16px; display: grid; gap: var(--gap); }
 section > button { justify-self: start; }
 .field { display: grid; gap: 4px; } .field > span { font-weight: 600; }
 .rows { display: grid; gap: 8px; } .rows li { display: flex; gap: 8px; align-items: center; } .rows li > input { flex: 1; min-width: 0; }
 .check { display: inline-flex; align-items: center; justify-content: center; min-width: 48px; min-height: 48px; } .check.wide { justify-content: start; gap: 10px; }
-.choice { display: flex; align-items: center; justify-content: start; text-align: left; gap: 14px; min-height: 52px; padding: 10px 14px; border: 1px solid var(--edge); border-radius: var(--radius); font-weight: 600; }
+.choice { display: flex; align-items: center; justify-content: start; text-align: left; gap: 14px; min-height: 52px; padding: 10px 14px; justify-self: stretch; border: 1px solid var(--edge); border-radius: var(--radius); font-weight: 600; }
 .choice span { min-width: 0; overflow-wrap: anywhere; } .choice small { font-weight: 400; } .choice[aria-pressed="true"] small { color: inherit; }
 .sample { width: 84px; flex: none; background: #fdfdfb; border-radius: 3px; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.15); }
 .choice[aria-expanded="true"], .choice:has(:checked) { border-color: var(--go); box-shadow: inset 0 0 0 1px var(--go); }

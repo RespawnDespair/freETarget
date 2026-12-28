@@ -43,6 +43,60 @@ TEST(state_after_start)
   CHECK(!d["broken"].is<bool>());
 }
 
+TEST(a_noisy_day_does_not_break_the_page)
+{
+  Folder f;
+  {
+    Store st(f.path); Target t(st, CARDS, 1);
+    for (int i = 0; i != 150; i++) shoot(t);
+    CHECK(t.session.shooters[0].card.shots.size() == MOST_SHOTS && t.session.mode == Mode::Stopped);
+    CHECK(state(t)["card_full"] == true && act(t, R"({"do":"start"})") == "card_full" && t.session.mode == Mode::Stopped);
+    CHECK(act(t, R"({"do":"new_card","card":"other"})") == "ok" && state(t)["card_full"] == false && shoot(t));
+    for (int p = 0; p != 19; p++) act(t, R"({"do":"shooter_add","name":"Somebody with a long name"})");
+  }
+  Store st(f.path); Target t(st, CARDS, 1);
+  t.load();
+  Card full = t.session.shooters[0].card;
+  while ( full.shots.size() < MOST_SHOTS ) full.shots.push_back(full.shots[0]);
+  for (size_t i = 0; i != full.shots.size(); i++) full.shots[i].n = (uint16_t)(i + 1);
+  while ( t.session.shooters.size() < 20 ) t.session.shooters.push_back({t.session.next_id++, "Somebody", false, {}});
+  for (Shooter& s : t.session.shooters) s.card = full;                 // the most there can ever be
+  CHECK(act(t, R"({"do":"magazine","size":5})") == "ok");
+  JsonDocument d = state(t);
+  CHECK(d["shooters"].size() == 20 && d["shooters"][19]["card"]["shots"].size() == MOST_SHOTS && d["settings"]["SENSOR"] == 260);
+  Target again(st, CARDS, 1);
+  again.load();
+  CHECK(again.session.shooters.size() == 20 && again.session.shooters[19].card.shots.size() == MOST_SHOTS && again.session.mode == Mode::Stopped);
+}
+
+TEST(one_side_of_the_print_at_a_time)
+{
+  Folder f; Store st(f.path);
+  Target t(st, {{"wide", R"({"id":"wide","width":140,"height":100,"targets":[{"x":-2,"y":5}]})"}}, 1);
+  CHECK(act(t, R"({"do":"margins","card":"wide","left":60})") == "ok");
+  JsonDocument d = state(t);
+  CHECK(d["margins"]["wide"]["left"] == 60 && d["margins"]["wide"]["right"] == 72 && d["margins"]["wide"]["top"] == 45 && d["margins"]["wide"]["bottom"] == 55);
+  CHECK(act(t, R"({"do":"margins","card":"wide","right":61})") == "ok" && act(t, R"({"do":"margins","card":"wide","top":62})") == "ok");
+  CHECK(act(t, R"({"do":"margins","card":"wide","bottom":-1})") == "bad_value" && act(t, R"({"do":"margins","card":"wide"})") == "bad_value");
+  d = state(t);
+  CHECK(d["margins"]["wide"]["left"] == 60 && d["margins"]["wide"]["right"] == 61 && d["margins"]["wide"]["top"] == 62 && d["margins"]["wide"]["bottom"] == 55);
+}
+
+TEST(new_shooter_gets_the_card_that_is_in_use)
+{
+  Folder f; Store st(f.path); Target t(st, CARDS, 1);
+  CHECK(act(t, R"({"do":"change_card","card":"other"})") == "ok" && act(t, R"({"do":"shooter_add","name":"Ben"})") == "ok");
+  CHECK(t.session.shooters[1].card.card_id == "other" && t.session.shooters[1].card.shots.empty());
+}
+
+TEST(damaged_card_does_not_hide_older_ones)
+{
+  Folder f; Store st(f.path); Target t(st, CARDS, 1);
+  for (int i = 0; i != 25; i++) st.add_history("{\"n\":" + std::to_string(i) + "}");
+  fs::resize_file(f.path + "/cards/00000020", 0);
+  CHECK(json(t.history(0, 20)).size() == 20 && json(t.history(5, 20)).size() == 4);
+}
+
 TEST(password_stays_inside)
 {
   Folder f; Store st(f.path); Target t(st, CARDS, 1);

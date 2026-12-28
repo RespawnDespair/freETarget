@@ -52,9 +52,9 @@ function open(app, c, onDelete) {
 }
 
 export function showHistory(app, main) {
-  const list = h('ul', { class: 'cards' }), more = button(t('load_more'), () => load(), { hidden: true }), empty = h('p', { class: 'hint', hidden: true }, t('no_history'));
+  const list = h('ul', { class: 'cards' }), deaf = h('p', { class: 'hint' }, t('history_deaf')), more = button(t('load_more'), () => load(), { hidden: true }), empty = h('p', { class: 'hint', hidden: true }, t('no_history'));
   let oldest = 0;
-  main.append(empty, list, more);
+  main.append(deaf, empty, list, more);
 
   async function load() {
     let cards;

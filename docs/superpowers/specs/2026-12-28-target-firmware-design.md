@@ -194,6 +194,7 @@ everything comes from the target.
 - **New card**: for the active shooter. Asks which card (the current one is preselected), then saves the old card in the history and starts an empty one. A card without shots is not saved.
 - **A shot in the list** can be removed (for example a dry fire or a tap on the frame), with an undo.
   Numbers of the other shots do not change.
+- A card holds at most 100 shots; then the target stops and the page asks for a new card. Without a limit a day of noise made the page unusable.
 - **Card type** (asked by Jelle): the name of the card stands under it, as a button. It opens the list of cards, each with a small picture;
   one tap changes the type of the open card. The shots stay and are counted again. New card shows the same pictures.
 - **Settings**: see below.

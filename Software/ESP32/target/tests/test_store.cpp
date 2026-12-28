@@ -1,4 +1,5 @@
 #include "check.h"
+#include <sys/stat.h>
 #include "core/store.h"
 #include "core/json_codec.h"
 #include "ArduinoJson.h"
@@ -148,6 +149,16 @@ TEST(history_order)
   CHECK(st.history(0, 1)[0] == newest + 2);             // the deleted number stays unused
   CHECK(st.history(0, 99).size() == 3);
   fs::remove_all(dir);
+}
+
+TEST(half_written_card_is_not_in_the_history)
+{
+  std::string f = folder();
+  { Store st(f); st.add_history("{\"a\":1}"); }
+  mkdir((f + "/card.tmp").c_str(), 0755);            // the card cannot be written now
+  Store st(f);
+  CHECK(!st.add_history("{\"a\":2}") && st.history(0, 9).size() == 1);
+  CHECK(access((f + "/cards/00000002").c_str(), F_OK) != 0);          // first complete, then in its place
 }
 
 TEST(history_limit)

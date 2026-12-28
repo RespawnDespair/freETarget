@@ -109,6 +109,7 @@ export function showShoot(app, main) {
     const renew = (cls) => button(t('new_card'), () => chooseCard(app), { class: cls });
     if (s.mode === 'ready') fill(bar, button(t('stop'), () => app.act('stop'), { class: 'stop' }), renew(''));
     else if (s.mode === 'testing') fill(bar, button(t('stop_test'), () => app.act('stop'), { class: 'main' }));
+    else if (s.card_full && !next) fill(bar, h('p', {}, t('card_full')), renew('main'));
     else if (next) {
       const nextName = shooterLabel(next, t);
       fill(bar, h('p', {}, t('magazine_done', { name, next: nextName })), button(t('next_turn', { name: nextName }), () => app.act('switch', { shooter: next.id }), { class: 'main' }),

@@ -131,7 +131,8 @@ bool Store::load_text(const char* name, std::string& text)
 
 bool Store::save_session(const Session& s)
 {
-  return save_text("session.json", session_json(s));
+  std::string text = session_json(s);
+  return !text.empty() && save_text("session.json", text);
 }
 
 bool Store::load_session(Session& s)
@@ -142,7 +143,8 @@ bool Store::load_session(Session& s)
 
 bool Store::add_history(const std::string& json)
 {
-  if ( history_full() || !write_file(path("cards", next_history_), json) )
+  std::string fresh = root_ + "/card.tmp";      // first complete, then in its place
+  if ( history_full() || json.empty() || !write_file(fresh, json) || (rename(fresh.c_str(), path("cards", next_history_).c_str()) != 0) )
   {
     return false;
   }

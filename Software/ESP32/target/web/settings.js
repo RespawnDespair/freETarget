@@ -16,7 +16,9 @@ const field = (label, input, note) => h('label', { class: 'field' }, h('span', {
 const parse = (text) => (text.trim() === '' ? NaN : Number(text.trim().replace(',', '.')));
 
 export function showSettings(app, main) {
-  let card = null;
+  let card = null, behind = false, pressed = false;
+  const drafts = {};                          // typed but not sent yet: survives a redraw
+  const draft = (key, value = '') => ({ value: drafts[key] ?? value, 'data-key': key, oninput: (e) => { drafts[key] = e.target.value; } });
 
   // A number that is saved when you leave the field. Not accepted: the old value comes back.
   function numberField(label, value, save, note, key = label) {
@@ -31,7 +33,7 @@ export function showSettings(app, main) {
   const setting = (key, label, note) => numberField(label, app.state.settings[key], (v) => app.act('set', { [key]: v }), note, key);
 
   function shooters() {
-    const s = app.state, name = h('input', { maxlength: 24, 'aria-label': t('name'), placeholder: t('name'), 'data-key': 'new', autocomplete: 'off' });
+    const s = app.state, name = h('input', { ...draft('new'), maxlength: 24, 'aria-label': t('name'), placeholder: t('name'), autocomplete: 'off' });
     return section(null,
       h('ul', { class: 'rows' }, s.shooters.map((x) => {
         const label = shooterLabel(x, t);
@@ -42,7 +44,7 @@ export function showSettings(app, main) {
         s.shooters.length > 1 && button('×', () => confirm(t('remove_shooter_sure', { name: label }), t('remove_shooter', { name: label }), () => app.act('shooter_remove', { shooter: x.id })), { 'aria-label': t('remove_shooter', { name: label }), 'data-key': `del${x.id}` }));
       })),
       s.shooters.length > 1 && hint(t('tick_hint')),
-      h('form', { class: 'row', onsubmit: async (e) => { e.preventDefault(); if (name.value.trim() && (await app.act('shooter_add', { name: name.value.trim() }))) { name.value = ''; name.blur(); update(true); } } },
+      h('form', { class: 'row', onsubmit: async (e) => { e.preventDefault(); if (name.value.trim() && (await app.act('shooter_add', { name: name.value.trim() }))) { delete drafts.new; name.blur(); update(true); } } },
         name, h('button', {}, t('add_shooter'))),
       s.shooters.length > 1 && numberField(t('magazine_size'), s.magazine, (v) => app.act('magazine', { size: v }), t('magazine_hint'), 'magazine'));
   }
@@ -50,7 +52,7 @@ export function showSettings(app, main) {
   function print(c) {
     const s = app.state, near = { left: 0, right: 0, top: 0, bottom: 0 }, first = c.targets[0];
     const now = s.margins[card] ?? { ...near, left: c.width / 2 + first.x, right: c.width / 2 - first.x, top: c.height / 2 - first.y, bottom: c.height / 2 + first.y };
-    const side = (key, label) => numberField(label, now[key], (v) => app.act('margins', { card, ...now, [key]: v }), null, 'side' + key);
+    const side = (key, label) => numberField(label, now[key], (v) => app.act('margins', { card, [key]: v }), null, 'side' + key);
     return h('div', { class: 'stack' }, hint(t('card_print_hint')),
       h('div', { class: 'grid' }, side('left', t('left')), side('right', t('right')), side('top', t('top')), side('bottom', t('bottom'))));
   }
@@ -70,13 +72,15 @@ export function showSettings(app, main) {
   }
 
   function wifi() {
-    const s = app.state, name = h('input', { value: s.settings.NAME_TEXT, maxlength: 20, autocomplete: 'off', autocapitalize: 'characters', 'data-key': 'target' });
-    const password = h('input', { type: 'text', maxlength: 63, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false', 'data-key': 'password' });
-    const change = (more) => confirm(t('wifi_sure', { name: more.NAME_TEXT ?? s.settings.NAME_TEXT }), t('change_wifi'), async () => { if (await app.act('set', more)) { password.value = ''; toast(t('saved')); } });
-    return section(t('wifi'), s.open ? h('p', { class: 'warning' }, t('wifi_open')) : hint(t('wifi_closed')),
+    const s = app.state, name = h('input', { ...draft('target', s.settings.NAME_TEXT), maxlength: 20, autocomplete: 'off', autocapitalize: 'characters' });
+    const password = h('input', { ...draft('password'), type: 'text', maxlength: 63, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
+    const change = (more) => confirm(t('wifi_sure', { name: more.NAME_TEXT ?? s.settings.NAME_TEXT }), t('change_wifi'), async () => { if (await app.act('set', more)) { delete drafts.password; delete drafts.target; toast(t('saved')); update(true); } });
+    const place = section(t('wifi'), s.open ? h('p', { class: 'warning' }, t('wifi_open')) : hint(t('wifi_closed')),
       h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); change({ NAME_TEXT: name.value.trim(), ...(password.value && { WIFI_PWD: password.value }) }); } },
         field(t('target_name'), name), field(s.open ? t('password') : t('password_new'), password, t('password_hint')), h('button', {}, t('change_wifi'))),
       !s.open && button(t('remove_password'), () => change({ WIFI_PWD: '' })));
+    place.className = 'wifi';
+    return place;
   }
 
   function frame() {
@@ -92,7 +96,8 @@ export function showSettings(app, main) {
 
   function update(force) {
     const typing = main.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox])');
-    if (typing && force !== true) return;                 // do not take a field away from under someone's fingers
+    behind = (typing || pressed) && force !== true;       // do not take a field or a button away from under someone's fingers
+    if (behind) return;
     const s = app.state, me = s.shooters.find((x) => x.id === s.active), counted = me.card.shots.filter((x) => x.counted && !x.removed).length;
     const content = {
       shooters: () => [shooters()],
@@ -108,8 +113,17 @@ export function showSettings(app, main) {
       h('nav', { class: 'tabs', 'aria-label': t('settings') }, Object.entries(TABS).map(([id, label]) => button(label(), () => { tab = id; show(); scrollTo(0, 0); }, { 'aria-current': id === tab && 'page', 'data-key': 'tab' + id }))),
       content[tab]());
   }
-  main.addEventListener('focusout', () => setTimeout(() => app.name === 'settings' && update(), 0));
-  return { update };
+  const catchUp = () => setTimeout(() => behind && app.state && update(), 100);        // after the click that may follow
+  const press = () => { pressed = true; }, release = () => { pressed = false; catchUp(); };
+  main.addEventListener('focusout', catchUp);
+  main.addEventListener('pointerdown', press);
+  for (const e of ['pointerup', 'pointercancel']) addEventListener(e, release);
+  return { update, leave() {
+    behind = false;
+    main.removeEventListener('focusout', catchUp);
+    main.removeEventListener('pointerdown', press);
+    for (const e of ['pointerup', 'pointercancel']) removeEventListener(e, release);
+  } };
 }
 
 // Drag all dots together onto the holes of the paper card.

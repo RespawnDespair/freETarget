@@ -6,7 +6,7 @@
 static const char* const OUTCOMES[] = {"ignored", "hit", "corrected", "uncertain", "none"};
 static const char* const REASONS[] = {"ok", "missing_mic", "too_sensitive", "outside", "disagree"};
 static const char* const MODES[] = {"ready", "stopped", "testing"};
-static const char* const ERRORS[] = {"none", "unknown_shooter", "unknown_shot", "history_full", "bad_value"};
+static const char* const ERRORS[] = {"none", "unknown_shooter", "unknown_shot", "history_full", "bad_value", "card_full"};
 
 const char* text(Outcome o) { return OUTCOMES[(int)o]; }
 const char* text(Reason r)  { return REASONS[(int)r]; }
@@ -63,7 +63,10 @@ static void put_shooters(JsonArray out, const Session& s)
 static std::string print(const JsonDocument& d)
 {
   std::string out;
-  serializeJson(d, out);
+  if ( !d.overflowed() )                       // empty is better than a part: nothing is saved over the good file
+  {
+    serializeJson(d, out);
+  }
   return out;
 }
 

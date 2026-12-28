@@ -2,7 +2,7 @@
 # Everything that can be tested without the board. The parts run side by side; a failing part shows its output.
 cd "$(dirname "$0")" || exit 1
 rm -rf out && mkdir -p out/obj
-CXX="clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I../src -isystem ../src/third_party"
+CXX="clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -DARDUINOJSON_SLOT_ID_SIZE=2 -I../src -isystem ../src/third_party"
 
 core() { $CXX -c "$1" -o "out/obj/$(basename "$1" .cpp).o"; }
 pids=""

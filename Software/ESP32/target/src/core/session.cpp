@@ -44,7 +44,7 @@ Shooter* Session::find(uint16_t id)
 
 void Session::begin(Mode m)
 {
-  mode = m;
+  mode = ((m == Mode::Ready) && find(active)->card.full()) ? Mode::Stopped : m;
   proposed = 0;
   turn_from_ = find(active)->card.shots.size();
   tag_++;
@@ -91,11 +91,19 @@ bool Session::add(const Verdict& v, uint8_t tag, int64_t at_ms)
       proposed = next;
     }
   }
+  if ( card.full() && (mode == Mode::Ready) )
+  {
+    begin(Mode::Stopped);
+  }
   return true;
 }
 
 Error Session::start()
 {
+  if ( find(active)->card.full() )
+  {
+    return Error::CardFull;
+  }
   if ( mode != Mode::Ready )
   {
     begin(Mode::Ready);
@@ -225,6 +233,10 @@ Error Session::move(uint16_t from, uint16_t n, uint16_t to)
   {
     return Error::None;
   }
+  if ( b->card.full() )
+  {
+    return Error::CardFull;
+  }
   Shot   moved = *shot;
   size_t at = (size_t)(shot - a->card.shots.data());
   a->card.shots.erase(a->card.shots.begin() + at);
@@ -248,7 +260,9 @@ Error Session::shooter_add(const std::string& name)
   {
     return Error::BadValue;
   }
-  shooters.push_back({next_id++, name, false, {}});
+  Card card;
+  card.card_id = find(active)->card.card_id;           // most likely the same kind of paper
+  shooters.push_back({next_id++, name, false, card});
   rev++;
   return Error::None;
 }

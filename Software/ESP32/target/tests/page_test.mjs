@@ -112,11 +112,31 @@ try {
     await a.run(`document.querySelector('[data-key="CALIBRE"]').focus()`); await a.send('Input.insertText', { text: '5,4' }); await a.tap('Card types');      // typed, then straight to another tab
     await a.until(`!!document.querySelector('[data-key="sideleft"]')`); await sleep(150); assert.equal((await state()).settings.CALIBRE, 5.4);
     assert.equal(await a.run(`document.querySelectorAll('section svg').length`), 2); await a.picture('settings-cards');
+    for (const [side, mm] of [['left', '60'], ['right', '61'], ['top', '62'], ['bottom', '63']]) {        // from field to field with the keyboard
+      await a.run(`document.querySelector('[data-key="side${side}"]').focus()`); await a.send('Input.insertText', { text: mm });
+    }
+    await a.run('document.activeElement.blur()'); await sleep(200);
+    assert.deepEqual((await state()).margins['rings-12-140'], { left: 60, right: 61, top: 62, bottom: 63 });
+    for (const [side, mm] of [['right', '69'], ['top', '70.8'], ['bottom', '70']]) await a.type('side' + side, mm);
     await a.type('sideleft', '72'); assert.equal((await state()).margins['rings-12-140'].left, 72);
     await a.run(`document.querySelector('[data-key="air-rifle-10m"]').click()`); await a.until(`document.querySelector('[data-key="sideleft"]').value === '40'`);
     await a.type('sidetop', '41'); assert.equal((await state()).margins['air-rifle-10m'].top, 41); assert.equal((await state()).margins['rings-12-140'].left, 72);
     await a.tap('Nederlands'); await a.text('Kaartsoorten'); await a.tap('English'); await a.text('Card types');
     await b.tap('Instellingen'); for (const tab of ['Schutters', 'Meten', 'Kaartsoorten', 'Doel']) { await b.tap(tab); await b.picture(`settings-${tab}`); } await b.tap('Terug');
+  });
+  await step('typed text stays when the keyboard closes or something else changes', async () => {
+    const fill = async (key, text) => { await a.run(`document.querySelector('[data-key="${key}"]').focus()`); await a.send('Input.insertText', { text }); await a.run('document.activeElement.blur()'); await sleep(150); };
+    const value = (key) => a.run(`document.querySelector('[data-key="${key}"]').value`);
+    await a.tap('Shooters'); await fill('new', 'Kim'); await target.ask('act {"do":"set","TEMPERATURE":19}'); await sleep(700); assert.equal(await value('new'), 'Kim');
+    await a.tap('Target'); await fill('password', 'verysecret'); await target.ask('act {"do":"set","TEMPERATURE":20}'); await sleep(700); assert.equal(await value('password'), 'verysecret');
+    await a.run(`document.querySelector('[data-key="password"]').focus()`);              // with a mouse, straight from the field to the button
+    await target.ask('act {"do":"set","TEMPERATURE":21}'); await sleep(700);
+    await a.run(`document.querySelector('.wifi button').scrollIntoView({ block: 'center' })`);
+    const r = await a.run(`(() => { const b = document.querySelector('.wifi button').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2 }; })()`);
+    await a.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...r, button: 'left', clickCount: 1 }); await sleep(150); await a.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...r, button: 'left', clickCount: 1 });
+    await a.text('The WiFi restarts'); await a.run(`document.querySelector('dialog .danger').click()`); await a.text('This WiFi has a password');
+    assert.equal((await state()).open, false); assert.equal(await value('password'), '');
+    await target.ask('act {"do":"set","WIFI_PWD":"","TEMPERATURE":20}'); await a.tap('Shooters'); await a.run(`(() => { const e = document.querySelector('[data-key="new"]'); e.value = ''; e.dispatchEvent(new Event('input')); })()`);
   });
   await step('align: drag five dots', async () => {
     await shot(5, 5); await shot(8, -4); await shot(-6, 2);
@@ -165,8 +185,15 @@ try {
     await sleep(500); await target.ask('shot 0 0 0 0 2'); await b.until(`document.querySelectorAll('.mic.on').length === 1`); await b.picture('mics');
     await b.tap('Terug'); await b.text('Wifi van het doel'); await sleep(200); assert.equal((await state()).mode, 'stopped'); await b.tap('Terug'); await b.tap('Start');
   });
+  await step('a full card says so', async () => {
+    await target.ask('act {"do":"magazine","size":0}'); await target.ask('act {"do":"start"}');
+    for (let i = 0; i < 101; i++) await shot(1, 1);
+    await b.text('Deze kaart is vol'); await b.picture('full'); assert.equal(await b.run(`document.querySelectorAll('.bar button').length`), 1);
+    await b.tap('Nieuwe kaart'); await b.tap('Bewaren en starten'); await b.text('Nog geen schoten');
+  });
   await step('dark, and asleep in between', async () => {
-    const c = await phone(375, 667, 'nl', true); await shot(10, 10); await shot(2, 4); await c.text('Laatste schot'); await c.picture('shoot'); await c.tap('Instellingen'); await c.picture('settings'); await c.tap('Kaartsoorten'); await c.picture('settings-cards');
+    const c = await phone(320, 568, 'nl', true); await shot(10, 10); await shot(2, 4); await c.text('Laatste schot'); await c.picture('shoot'); await c.tap('Instellingen'); await c.picture('settings'); await c.tap('Kaartsoorten'); await c.picture('settings-cards');
+    assert.ok(await c.run(`(() => { const x = document.querySelector('.tabs'); return x.scrollWidth <= x.clientWidth; })()`), 'every tab in sight on a small phone');
   });
   await step('connection lost and back', async () => {
     target.stop(); await sleep(3800); await a.text('No connection'); await a.picture('lost');
