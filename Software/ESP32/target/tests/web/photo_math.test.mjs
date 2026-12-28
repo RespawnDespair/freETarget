@@ -95,3 +95,15 @@ test('corners that make a card', () => {
   assert.equal(convex([[0, 0], [10, 1], [1, 10], [11, 9]]), false, 'crossed');
   assert.equal(convex([[0, 0], [10, 0], [2, 2], [0, 10]]), false, 'a dent'); assert.equal(convex([[0, 0], [5, 0], [10, 0], [15, 0]]), false);
 });
+
+test('white rings inside a figure belong to it, a frame around the card does not hide the rest', () => {
+  const rings = (x, y) => { const r = Math.hypot(x - 70, y - 70); return r > 22 || Math.abs(r - 15) < 0.6 || Math.abs(r - 8) < 0.6 || r < 2 ? [245, 245, 245] : r > 16 ? [215, 50, 35] : [20, 20, 20]; };
+  const frame = (x, y) => (Math.abs(Math.max(Math.abs(x - 70), Math.abs(y - 70)) - 62) < 1 ? [20, 20, 20] : rings(x, y));
+  for (const colour of [rings, frame]) {
+    const m = printed(picture(colour), MM);
+    for (const [x, y] of [[70, 66], [70, 75], [70, 52]]) {
+      const found = mm(findFigure(m, x * MM, y * MM, MM));
+      for (const [a, b] of found) assert.ok(Math.abs(Math.hypot(a - 70, b - 70) - 22) < 0.8, `${a}, ${b}`);
+    }
+  }
+});

@@ -3,7 +3,7 @@ import { svgNode } from './card_view.js';
 import { convex, straighten } from './photo_math.js';
 import { kindOf } from './photo_kind.js';
 import { paint, toCanvas } from './photos.js';
-import { button, fill, h, number, t, toast } from './ui.js';
+import { button, fill, h, number, t } from './ui.js';
 
 const LONGEST = 1600;                                                   // pixels: plenty for 0.2 mm, and quick enough on an old phone
 
@@ -27,17 +27,24 @@ const paintBitmap = (b) => { const f = Math.min(1, LONGEST / Math.max(b.width, b
 // done({ picture, canvas, url }): the straight card, to calculate with, to keep and to show.
 export function photoStep({ size, done }) {
   const place = h('div', { class: 'photo-step' }), problem = h('p', { class: 'warning', role: 'alert', hidden: true });
-  const input = h('input', { type: 'file', accept: 'image/*,.jpg,.jpeg', onchange: async () => {
+  const computer = matchMedia('(pointer: fine)').matches;
+  // Only a phone needs to know that it is about photos: then it offers the camera. On a computer it could make good files impossible to choose.
+  const input = h('input', { type: 'file', accept: computer ? null : 'image/*', onchange: () => {
     const file = input.files[0];
     input.value = '';                                                   // the same photo can be chosen again
+    take(file);
+  } });
+  const tell = (text) => { problem.textContent = text ?? ''; problem.hidden = !text; };
+  const choose = () => input.click();
+  const show = (...nodes) => fill(place, ...nodes, computer && h('p', { class: 'hint' }, t('photo_drop')), problem);
+  async function take(file) {
     if (!file) return;
     const photo = await load(file);
-    problem.textContent = photo.problem ?? '';
-    problem.hidden = !photo.problem;
-    if (photo.canvas) corners(photo.canvas); else place.append(problem);
-  } });
-  const choose = () => (size() ? input.click() : toast(t('photo_size_first')));
-  const start = () => fill(place, button(t('photo_choose'), choose));
+    tell(photo.problem);
+    if (photo.canvas) corners(photo.canvas);
+  }
+  place.addEventListener('dragover', (e) => e.preventDefault());
+  place.addEventListener('drop', (e) => { e.preventDefault(); take(e.dataTransfer.files[0]); });
 
   function corners(photo) {
     const W = photo.width, H = photo.height, at = [[0.1, 0.1], [0.9, 0.1], [0.9, 0.9], [0.1, 0.9]].map(([x, y]) => [x * W, y * H]);
@@ -68,21 +75,22 @@ export function photoStep({ size, done }) {
     svg.addEventListener('pointermove', (e) => { if (held >= 0) { const p = point(e); put([p[0] + from[0], p[1] + from[1]]); } });
     for (const e of ['pointerup', 'pointercancel']) svg.addEventListener(e, () => { held = -1; draw(); });
 
-    fill(place, h('p', { class: 'hint' }, t('photo_corners')), h('div', { class: 'photo', style: `aspect-ratio: ${W} / ${H}; width: min(100%, calc(60dvh * ${W / H}))` }, photo, svg, loupe),
+    show(h('p', { class: 'hint' }, t('photo_corners')), h('div', { class: 'photo', style: `aspect-ratio: ${W} / ${H}; width: min(100%, calc(60dvh * ${W / H}))` }, photo, svg, loupe),
       h('div', { class: 'grid' }, button(t('photo_ready'), finish, { class: 'main' }), button(t('photo_other'), choose)));
     draw();
 
     function finish() {
       const s = size();
-      if (!s) { toast(t('photo_size_first')); return; }
-      if (!convex(at)) { toast(t('photo_crossed')); return; }
+      if (!s) { tell(t('photo_size_first')); return; }
+      if (!convex(at)) { tell(t('photo_crossed')); return; }
+      tell();
       const mm = Math.min(6, 900 / Math.max(s.width, s.height)), w = Math.round(s.width * mm), hh = Math.round(s.height * mm);
       const picture = straighten(photo.getContext('2d').getImageData(0, 0, W, H), at, w, hh), canvas = h('canvas', { width: w, height: hh });
       canvas.getContext('2d').putImageData(new ImageData(picture.data, w, hh), 0, 0);
-      fill(place, button(t('photo_other'), choose));
+      show(button(t('photo_other'), choose));
       done({ picture, canvas, url: canvas.toDataURL('image/jpeg', 0.85) });
     }
   }
-  start();
+  show(button(t('photo_choose'), choose));
   return place;
 }

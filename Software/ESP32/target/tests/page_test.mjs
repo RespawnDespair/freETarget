@@ -244,13 +244,14 @@ try {
     const tap = async (x, y) => { const b = await box('.example svg'); await mouse([[b.x + (x / 140) * b.w, b.y + (y / 140) * b.h]]); await sleep(250); };
 
     await a.tap('Settings'); await a.tap('Card types'); await a.tap('Add a card with figures'); await a.text('Choose a photo first');
-    await a.tap('Choose or take a photo'); await a.text('Fill in the size of the paper first'); await set('width', '140'); await set('height', '140'); await set('name', 'Planes');
+    await a.tap('Choose or take a photo'); await a.text('Put the four circles'); await a.tap('Corners are right'); await a.text('Fill in the size of the paper first'); await a.tap('Back'); await a.tap('Add a card with figures'); await set('width', '140'); await set('height', '140'); await set('name', 'Planes');
     const next = (name, bytes) => a.run(`window.nextFile = ${name ? `new File([Uint8Array.from(atob('${Buffer.from(bytes).toString('base64')}'), (c) => c.charCodeAt(0))], '${name}')` : 'null'}`);
     await next('IMG_1.jpg', '\0\0\0\x24ftypheic0000'); await a.tap('Choose or take a photo'); await a.text('This is a HEIC photo'); await a.picture('photo-heic');
     await next('cloud.jpg', ''); await a.tap('Choose or take a photo'); await a.text('still in the cloud'); await next();
     await a.tap('Choose or take a photo'); await a.text('Put the four circles'); await corners();
     { const p = await box('.photo svg'), at = { x: p.x + 0.1 * p.w, y: p.y + (90 / 800) * p.h, button: 'left', clickCount: 1 }; await a.send('Input.dispatchMouseEvent', { type: 'mousePressed', ...at }); await a.picture('photo-corners', true); await a.send('Input.dispatchMouseEvent', { type: 'mouseReleased', ...at }); }
     await a.tap('Corners are right'); await a.text('Tap a figure');
+    await a.run(`(() => { const d = new DataTransfer(); d.items.add(new File(['x'], 'notes.txt')); document.querySelector('.photo-step').dispatchEvent(new DragEvent('drop', { dataTransfer: d, bubbles: true, cancelable: true })); })()`); await a.text('This browser cannot open this photo'); await a.until(`!!document.querySelector('.example image')`);        // dragged, and refused: the good one stays
     await tap(120, 20); await a.text('No figure found here'); await tap(25, 25); await tap(95, 90); await tap(40, 25);
     assert.equal(await a.run(`document.querySelectorAll('.example polygon').length`), 2, 'a figure that is there already is chosen, not found again');
     await a.tap('Save'); await a.text('Give every figure its points'); await set('points0', '7'); await set('points1', '5'); await a.picture('figures', true);

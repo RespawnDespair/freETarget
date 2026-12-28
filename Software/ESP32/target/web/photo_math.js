@@ -92,7 +92,25 @@ export function printed(picture, mm) {
   const limit = Math.min(0.45, Math.max(0.22, between(histogram) / 255)) * 255, mask = new Uint8Array(width * height), edge = Math.ceil(0.7 * mm);
   for (let y = edge; y < height - edge; y++) for (let x = edge; x < width - edge; x++) mask[y * width + x] = dark[y * width + x] > limit ? 1 : 0;
   const r = Math.max(1, Math.round(0.45 * mm));
-  return { mask: grow(grow(mask, width, height, r, true), width, height, r, false), width, height };
+  return { mask: fillHoles(grow(grow(mask, width, height, r, true), width, height, r, false), width, height), width, height };
+}
+
+// Paper with print all around it, such as a white ring, belongs to the figure. Not when it is large: then the print is a frame around the card.
+function fillHoles(mask, width, height) {
+  const seen = Uint8Array.from(mask);
+  for (let start = 0; start < mask.length; start++) {
+    if (seen[start]) continue;
+    const area = [start];
+    let edge = false;
+    seen[start] = 1;
+    for (let n = 0; n < area.length; n++) {
+      const p = area[n], i = p % width;
+      if (i === 0 || i === width - 1 || p < width || p >= mask.length - width) edge = true;
+      for (const [q, ok] of [[p - 1, i > 0], [p + 1, i < width - 1], [p - width, p >= width], [p + width, p < mask.length - width]]) if (ok && !seen[q]) { seen[q] = 1; area.push(q); }
+    }
+    if (!edge && area.length < 0.15 * mask.length) for (const p of area) mask[p] = 1;
+  }
+  return mask;
 }
 
 // Otsu: the value that divides the pixels best in two groups.
