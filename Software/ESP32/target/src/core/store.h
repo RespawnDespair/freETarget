@@ -8,6 +8,7 @@ class Store
 public:
   explicit Store(std::string root, size_t max_history = 500, size_t max_recordings = 50, size_t max_photos = 40);
 
+  // The session has a folder of its own: it is saved at every shot, and the file system then regularly tidies the whole folder.
   bool save_session(const Session&);
   bool load_session(Session&);
   bool save_text(const char* name, const std::string&);
@@ -33,6 +34,7 @@ private:
   std::string root_;
   size_t max_history_, max_recordings_, max_photos_;
   std::vector<uint32_t> history_, recordings_, photos_;     // rising
+  bool moved_ = false;
   uint32_t next_history_ = 1, next_photo_ = 0;               // 0: there never was one
 
   std::vector<uint32_t> scan(const char* folder) const;

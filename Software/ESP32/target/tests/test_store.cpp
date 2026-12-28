@@ -76,12 +76,12 @@ TEST(cut_while_writing)
   shoot(fresh, Outcome::Hit, 9), fresh.start(), shoot(fresh, Outcome::Hit, 9);
   Store(dir).save_session(old);
   Store(other).save_session(fresh);
-  std::string whole = read(other + "/session.json");
+  std::string whole = read(other + "/now/session.json");
   bool good = true;
   for (size_t n = 0; n <= whole.size(); n++)
   {
     Session s;
-    write(dir + "/session.json.tmp", whole.substr(0, n));
+    write(dir + "/now/session.json.tmp", whole.substr(0, n));
     good = good && Store(dir).load_session(s) && (session_json(s) == session_json(old));
   }
   CHECK(good);
@@ -90,7 +90,7 @@ TEST(cut_while_writing)
   for (size_t n = 0; n < whole.size(); n++)
   {
     Session s;
-    write(dir + "/session.json", whole.substr(0, n));
+    write(dir + "/now/session.json", whole.substr(0, n));
     good = good && Store(dir).load_session(s) && (session_json(s) == session_json(old));
   }
   CHECK(good);
@@ -102,8 +102,25 @@ TEST(cut_between_the_renames)
   std::string dir = folder();
   Session a = example(), s;
   Store(dir).save_session(a);
-  fs::rename(dir + "/session.json", dir + "/session.json.tmp");
+  fs::rename(dir + "/now/session.json", dir + "/now/session.json.tmp");
   CHECK(Store(dir).load_session(s) && session_json(s) == session_json(a));
+  fs::remove_all(dir);
+}
+
+TEST(session_moves_to_its_own_folder)
+{
+  std::string dir = folder();
+  Session old = example(), fresh = example(), s;
+  shoot(fresh, Outcome::Hit, 9);
+  Store(dir).save_text("session.json", session_json(old)), Store(dir).save_text("session.json", session_json(old));     // as earlier versions did
+  Store st(dir);
+  CHECK(st.load_session(s) && session_json(s) == session_json(old));
+  mkdir((dir + "/now/session.json.tmp").c_str(), 0755);                     // the new place cannot be written: the old one stays
+  CHECK(!st.save_session(fresh) && fs::exists(dir + "/session.json"));
+  fs::remove_all(dir + "/now/session.json.tmp");
+  CHECK(st.save_session(fresh));
+  CHECK(Store(dir).load_session(s) && session_json(s) == session_json(fresh));
+  for (const char* end : {"", ".tmp", ".bak"}) CHECK(!fs::exists(dir + "/session.json" + end));
   fs::remove_all(dir);
 }
 
@@ -123,7 +140,7 @@ TEST(valid_file_with_nonsense)
   for (const char* text : {"{}", "[]", "{\"active\":5,\"shooters\":[]}", "{\"active\":5,\"shooters\":[{\"id\":1}]}", "not json"})
   {
     Session s;
-    Store(dir).save_text("session.json", text);
+    Store(dir).save_text("now/session.json", text);
     CHECK(!Store(dir).load_session(s));
     CHECK(s.shooters.size() == 1 && s.find(s.active));
   }

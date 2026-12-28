@@ -71,6 +71,7 @@ static bool read_file(const std::string& path, std::string& text)
 Store::Store(std::string root, size_t max_history, size_t max_recordings, size_t max_photos)
   : root_(std::move(root)), max_history_(max_history), max_recordings_(max_recordings), max_photos_(max_photos)
 {
+  mkdir((root_ + "/now").c_str(), 0755);
   mkdir((root_ + "/cards").c_str(), 0755);
   mkdir((root_ + "/shots").c_str(), 0755);
   mkdir((root_ + "/photos").c_str(), 0755);
@@ -142,13 +143,25 @@ bool Store::load_text(const char* name, std::string& text)
 bool Store::save_session(const Session& s)
 {
   std::string text = session_json(s);
-  return !text.empty() && save_text("session.json", text);
+  if ( text.empty() || !save_text("now/session.json", text) )
+  {
+    return false;
+  }
+  if ( !moved_ )                                            // earlier versions kept it next to the settings
+  {
+    for (const char* end : {".bak", ".tmp", ""})
+    {
+      unlink((root_ + "/session.json" + end).c_str());
+    }
+    moved_ = true;
+  }
+  return true;
 }
 
 bool Store::load_session(Session& s)
 {
   std::string text;
-  return load_text("session.json", text) && session_parse(text, s);
+  return (load_text("now/session.json", text) || load_text("session.json", text)) && session_parse(text, s);
 }
 
 bool Store::add_history(const std::string& json)
