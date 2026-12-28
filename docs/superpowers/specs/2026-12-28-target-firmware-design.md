@@ -334,6 +334,21 @@ is divided with room for two firmware versions, so updating over WiFi (stage 4) 
 
 ### Stage 2: cards
 
+**Step 1, ring cards by size (approved by Jelle, 28 December 2026).** Settings, Card types, Add a card: one screen with a picture that changes along.
+
+- Filled in: name, width and height of the paper, number of targets (1 to 9), points and diameter of the outer and the inner ring, diameter of the black.
+  Nothing is taken for granted: until a size is filled in, the picture uses an example, and saving asks for the missing ones.
+- **Rings:** the rings between two measured ones are evenly spaced. Every ring in between can be filled in too; it then counts as measured and its neighbours follow.
+- **Targets:** all targets of a card made here have the same rings. A choice of number gives a usual layout; each target is then dragged,
+  or placed by the distance of its centre from the left and the top edge of the paper, which is what a ruler gives.
+- The page warns when a ring lies outside the opening of the frame, because the target does not measure there. Saving stays possible.
+- Own cards can be changed, removed, saved as a file and read from a file of someone else. The two cards of the firmware cannot be changed.
+  A card with shots on an open card cannot be removed. A finished card keeps its own copy, so old scores never change.
+- The target checks every card itself and stores only the known fields: at most 20 own cards, 9 targets, 20 rings, sizes up to 1000 mm. It gives the `id`: `own-1`, `own-2`, ...
+- Own cards are not in the state but at `/api/cards`; the state has a number that changes with them.
+
+**Step 2, from a photo, and step 3, silhouettes:** as below; both use the screen of step 1.
+
 Add a card on the phone: choose or take a photo, tap the four corners and enter the size (this removes perspective),
 tap the centre, drag the outer ring, give the number of rings, name it, save. The phone does the work; the target stores the result.
 Ring sizes can also be typed in. Copy a target to make a five-target card. Silhouettes: tap the outline, then hit/miss or points per zone.

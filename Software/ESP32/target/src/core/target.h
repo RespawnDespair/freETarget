@@ -5,7 +5,7 @@
 #include "settings.h"
 #include "store.h"
 
-struct CardFile { std::string id, json; };
+struct CardFile { std::string id, json; bool own = false; };
 
 class Target
 {
@@ -26,6 +26,7 @@ public:
 
   uint32_t rev() const { return own_rev_ + session.rev; }
   std::string state() const;
+  std::string own_cards() const;                                       // changes when "cards" in the state changes
   std::string history(uint32_t before, size_t limit);
   std::vector<uint32_t> recordings() const { return store_.recordings(); }
   std::string recording(uint32_t id);                                  // empty: gone
@@ -36,7 +37,7 @@ public:
 private:
   Store& store_;
   std::vector<CardFile> cards_;
-  uint32_t own_rev_;
+  uint32_t own_rev_, cards_rev_, next_card_ = 1;
   std::string margins_ = "{}";
   MicWatch watch_, test_watch_;
   uint32_t sounds_ = 0, test_sounds_ = 0;
@@ -51,6 +52,7 @@ private:
   void set_time(int64_t epoch_ms, int64_t uptime_ms);
   bool save_session();
   bool save_settings();
+  const char* change_own_cards(const std::string& what, const std::string& id, const std::string& card);
   const char* finish(Session& before, const std::vector<Shooter>& finished, int64_t now);
 };
 

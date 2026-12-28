@@ -5,7 +5,7 @@
 #include <Arduino.h>
 #include "esp_http_server.h"
 
-#define LONGEST_REQUEST 2048
+#define LONGEST_REQUEST 8192              // a card with nine targets
 
 static esp_err_t send_json(httpd_req_t* r, const std::string& s)
 {
@@ -81,6 +81,16 @@ static esp_err_t get_history(httpd_req_t* r)
   return send_json(r, s);
 }
 
+static esp_err_t get_cards(httpd_req_t* r)
+{
+  std::string s;
+  {
+    Lock lock;
+    s = target->own_cards();
+  }
+  return send_json(r, s);
+}
+
 static esp_err_t get_mics(httpd_req_t* r)
 {
   std::string s;
@@ -152,7 +162,8 @@ void http_begin()
   ESP_ERROR_CHECK(httpd_start(&server, &config));
   const struct { const char* uri; httpd_method_t method; esp_err_t (*handler)(httpd_req_t*); } all[] = {
     {"/api/state", HTTP_GET, get_state},     {"/api/action", HTTP_POST, post_action},        {"/api/history", HTTP_GET, get_history},
-    {"/api/mics", HTTP_GET, get_mics},       {"/api/recordings", HTTP_GET, get_recordings},  {"/*", HTTP_GET, get_file},
+    {"/api/mics", HTTP_GET, get_mics},       {"/api/recordings", HTTP_GET, get_recordings},  {"/api/cards", HTTP_GET, get_cards},
+      {"/*", HTTP_GET, get_file},
   };
   for (const auto& a : all)
   {

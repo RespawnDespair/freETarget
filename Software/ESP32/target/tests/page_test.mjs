@@ -193,6 +193,38 @@ try {
     await sleep(500); await target.ask('shot 0 0 0 0 2'); await b.until(`document.querySelectorAll('.mic.on').length === 1`); await b.picture('mics');
     await b.tap('Terug'); await b.text('Wifi van het doel'); await sleep(200); assert.equal((await state()).mode, 'stopped'); await b.tap('Terug'); await b.tap('Start');
   });
+  await step('a card of your own', async () => {
+    const set = async (key, text) => { await a.run(`document.querySelector('[data-key="${key}"]').focus()`); await a.send('Input.insertText', { text }); };
+    await a.tap('Settings'); await a.tap('Card types'); await a.tap('Add a card'); await a.text('Number of targets'); await a.picture('card-new', true);
+    assert.ok(await a.run(`document.querySelector('section').clientWidth > 340 && getComputedStyle(document.querySelector('section')).userSelect !== 'none'`), 'not in the style of a card');
+    await a.tap('Save'); await a.text('Fill in the name');
+    for (const [key, text] of Object.entries({ name: '17 x 17 <b>', width: '170', height: '170', outer_points: '6', outer: '47,5', inner_points: '10', inner: '50', black: '20' })) await set(key, text);
+    await a.tap('Save'); await a.text('must get smaller');
+    await a.run(`document.querySelector('[data-key="inner"]').select()`); await a.send('Input.insertText', { text: '6,5' });
+    await a.run(`document.querySelector('details').open = true`); assert.equal(await a.run(`document.querySelector('[data-key="ring8"]').placeholder`), '27');
+    assert.equal(await a.run(`document.querySelector('.warning:not([hidden])')?.innerText ?? ''`), '');
+    await a.run(`(() => { const e = document.querySelector('[data-key="count"]'); e.value = '5'; e.dispatchEvent(new Event('change')); })()`); await a.text('Some rings lie outside');
+    await a.run('scrollTo(0, 0)');
+    const r = await a.run(`(() => { const b = document.querySelector('.example svg').getBoundingClientRect(); return { x: b.x, y: b.y, mm: b.width / 170 }; })()`);
+    for (const [type, d] of [['mousePressed', 0], ['mouseMoved', 5], ['mouseMoved', 10], ['mouseReleased', 10]]) await a.send('Input.dispatchMouseEvent', { type, x: r.x + (42.5 + d) * r.mm, y: r.y + (42.5 + d) * r.mm, button: 'left', buttons: 1, clickCount: 1 });
+    assert.equal(await a.run(`document.querySelector('[data-key="left"]').value`), '52.5');
+    await a.run(`document.querySelector('[data-key="target4"]').click()`); await a.run(`document.querySelector('[data-key="top"]').focus()`); await a.send('Input.insertText', { text: '86' });
+    await a.picture('card-five', true); await a.tap('Save'); await a.text('17 x 17 <b>');
+    const own = async () => JSON.parse(await target.ask('cards')); let c = (await own())[0];
+    assert.deepEqual([c.targets.length, c.targets[0].x, c.targets[0].y, c.targets[4].y, c.targets[0].rings.length, c.targets[0].rings[0]], [5, -32.5, 32.5, -1, 5, { points: 6, diameter: 47.5 }]);
+    await a.run(`document.querySelector('[data-key="own-1"]').click()`); await a.picture('own-card'); await a.tap('Change'); assert.equal(await a.run(`document.querySelector('[data-key="outer"]').value`), '47.5');
+    await a.run(`(() => { const e = document.querySelector('[data-key="name"]'); e.focus(); e.select(); })()`); await a.send('Input.insertText', { text: 'Five' }); await a.tap('Save'); await a.text('Five');
+    c = (await own())[0]; assert.deepEqual([c.id, c.name.nl, c.targets[0].x], ['own-1', 'Five', -32.5]);
+    const give = (text) => a.run(`(() => { const make = document.createElement.bind(document), d = new DataTransfer(); d.items.add(new File([${JSON.stringify(text)}], 'x.json'));
+      HTMLInputElement.prototype.click = function () { if (this.type !== 'file') return HTMLElement.prototype.click.call(this); this.files = d.files; this.dispatchEvent(new Event('change')); }; })()`);
+    await give('no card'); await a.tap('Read a card from a file'); await a.text('not a card the target can use');
+    await give(JSON.stringify({ ...c, name: { en: 'From a friend', nl: 'Van een vriend' } })); await a.tap('Read a card from a file'); await a.text('From a friend');
+    await a.run(`document.querySelector('[data-key="own-2"]').click()`); await a.tap('Remove'); await a.run(`document.querySelector('dialog .danger').click()`);
+    await a.until(`!document.querySelector('[data-key="own-2"]')`); assert.equal((await own()).length, 1);
+    await a.tap('Back'); await a.run(`document.querySelector('[data-key="change_card"]').click()`); await a.tap('Five'); await a.until(`document.querySelector('[data-key="change_card"]').innerText.includes('Five')`);
+    await shot(-32, 33); await a.until(`document.querySelector('.score .last')?.innerText === '10'`); await a.picture('own-card-shot');
+    await a.run(`document.querySelector('[data-key="change_card"]').click()`); await a.run(`document.querySelector('dialog [data-key="air-rifle-10m"]').click()`); await sleep(200);
+  });
   await step('new session', async () => {
     await b.tap('Stop'); await b.tap('Nieuwe sessie'); await b.text('Wie schiet er?'); await b.picture('session', true);
     await b.tap('Schutter toevoegen'); await b.type('shooter_name', 'Kim'); await b.tap('Opslaan'); await b.until(`!!document.querySelector('[data-key="joins3"]')?.checked`);

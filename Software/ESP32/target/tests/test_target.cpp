@@ -182,6 +182,57 @@ TEST(new_session_is_all_or_nothing)
   CHECK(act(u, TWO) == "storage" && json(u.state())["shooters"].as<std::string>() == before && json(u.history(0, 9)).size() == 0);
 }
 
+static std::string own_card(const std::string& name, const std::string& more = "", const std::string& rings = R"([{"points":9,"diameter":40.004},{"points":10,"diameter":20}])")
+{
+  return R"({"format":1,"id":"evil","name":{"en":")" + name + R"(","nl":")" + name + R"("},"width":170,"height":160,"junk":[1,2,3],"targets":[{"x":-2,"y":5,"black":30,"junk":1,"rings":)" + rings + "}]" + more + "}";
+}
+static std::string add_card(const std::string& card) { return R"({"do":"card_add","card":)" + card + "}"; }
+
+TEST(own_cards)
+{
+  Folder f;
+  {
+    Store st(f.path); Target t(st, CARDS, 1);
+    CHECK(json(t.own_cards()).size() == 0);
+    uint32_t before = state(t)["cards"];
+    CHECK(act(t, add_card(own_card("17 x 17 \\\"é\\\""))) == "ok" && state(t)["cards"] != before);
+    JsonDocument d = json(t.own_cards());
+    CHECK(d.size() == 1 && d[0]["id"] == "own-1" && d[0]["name"]["nl"] == "17 x 17 \"é\"" && d[0]["width"] == 170 && d[0]["junk"].isNull());
+    CHECK(d[0]["targets"][0]["rings"][0]["diameter"] == 40 && d[0]["targets"][0]["black"] == 30 && d[0]["targets"][0]["junk"].isNull() && d[0]["targets"][0]["white"].isNull());
+    CHECK(act(t, R"({"do":"new_card","card":"own-1"})") == "ok" && shoot(t));
+    CHECK(act(t, R"({"do":"card_remove","id":"own-1"})") == "card_in_use" && act(t, R"({"do":"card_remove","id":"other"})") == "unknown_card");
+    CHECK(act(t, R"({"do":"margins","card":"own-1","left":80})") == "ok");
+    CHECK(act(t, R"({"do":"card_edit","id":"own-1","card":)" + own_card("Changed") + "}") == "ok");
+    CHECK(json(t.own_cards())[0]["name"]["en"] == "Changed" && json(t.own_cards())[0]["id"] == "own-1" && state(t)["margins"]["own-1"].isNull());
+    CHECK(act(t, R"({"do":"card_edit","id":"other","card":)" + own_card("x") + "}") == "unknown_card");
+    CHECK(act(t, add_card(own_card("Second"))) == "ok" && json(t.own_cards())[1]["id"] == "own-2");
+  }
+  Store st(f.path); Target t(st, CARDS, 1);
+  t.load();
+  CHECK(json(t.own_cards()).size() == 2 && json(t.own_cards())[0]["name"]["en"] == "Changed" && t.session.shooters[0].card.card_id == "own-1");
+  CHECK(act(t, R"({"do":"new_card","card":"own-1"})") == "ok" && act(t, R"({"do":"card_remove","id":"own-1"})") == "ok");
+  CHECK(t.session.shooters[0].card.card_id == "rings-12-140" && json(t.own_cards()).size() == 1);
+  CHECK(json(t.history(0, 9))[0]["card"]["name"]["en"] == "Changed");                     // the old card has its own copy
+  CHECK(act(t, R"({"do":"card_remove","id":"own-2"})") == "ok" && act(t, add_card(own_card("Third"))) == "ok" && json(t.own_cards())[0]["id"] == "own-3");
+  for (int i = 0; i != 25; i++) act(t, add_card(own_card("x")));
+  CHECK(json(t.own_cards()).size() == 20 && act(t, add_card(own_card("x"))) == "too_many_cards");
+}
+
+TEST(cards_that_make_no_sense)
+{
+  Folder f; Store st(f.path); Target t(st, CARDS, 1);
+  std::string many = "[";
+  for (int i = 1; i != 22; i++) many += std::string(i > 1 ? "," : "") + "{\"points\":" + std::to_string(i) + ",\"diameter\":10}";
+  for (const std::string& card : {std::string("{}"), std::string("5"), std::string("null"), own_card(""), own_card(std::string(41, 'x')), own_card("x", "", "[]"), own_card("x", "", many + "]"),
+                                  own_card("x", "", R"([{"points":1,"diameter":0}])"), own_card("x", "", R"([{"points":1.5,"diameter":10}])"), own_card("x", "", R"([{"points":0,"diameter":10}])"),
+                                  own_card("x", "", R"([{"points":1,"diameter":10},{"points":1,"diameter":20}])"), own_card("x", R"(,"width":5)"), own_card("x", R"(,"format":2)"), own_card("x", R"(,"targets":[])"),
+                                  own_card("x", R"(,"targets":[{"x":"1","y":0,"rings":[{"points":1,"diameter":10}]}])")})
+    CHECK(act(t, add_card(card)) == "bad_card");
+  CHECK(json(t.own_cards()).size() == 0 && act(t, R"({"do":"card_add"})") == "bad_card");
+  fs::create_directory(f.path + "/own_cards.json.tmp");                  // cannot be written now
+  CHECK(act(t, add_card(own_card("x"))) == "storage" && json(t.own_cards()).size() == 0);
+}
+
 TEST(damaged_card_does_not_hide_older_ones)
 {
   Folder f; Store st(f.path); Target t(st, CARDS, 1);

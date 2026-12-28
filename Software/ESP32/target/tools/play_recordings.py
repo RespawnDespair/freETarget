@@ -215,6 +215,7 @@ def main():
         sys.exit("there are shots on the open card: finish it first")
     old = {c["id"] for c in get(address, "/api/history")}
     act(address, "set", TEMPERATURE=6, MIC_ORDER=shots[0][2])
+    act(address, "magazine", size=0)            # nobody takes turns here
     act(address, "start")
     for _ in range(args.visitors):
         threading.Thread(target=visit, args=(address, pages), daemon=True).start()
@@ -266,6 +267,9 @@ def main():
                 if c["id"] not in old:
                     act(address, "history_delete", id=c["id"])
             act(address, "set", TEMPERATURE=first["settings"]["TEMPERATURE"], MIC_ORDER=first["settings"]["MIC_ORDER"])
+            act(address, "magazine", size=first["magazine"])
+            if first["mode"] == "stopped":
+                act(address, "stop")
     sys.exit(good != args.count or restarts > 0)
 
 

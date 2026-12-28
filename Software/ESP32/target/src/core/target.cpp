@@ -1,4 +1,5 @@
 #include "target.h"
+#include "card_file.h"
 #include "fet_protocol.h"
 #include "json_codec.h"
 #include "../third_party/ArduinoJson.h"
@@ -7,6 +8,7 @@
 #include <cstdio>
 #include <ctime>
 
+static const size_t  MOST_OWN_CARDS = 20;
 static const int64_t TEST_MS = 5 * 60 * 1000;
 static const int64_t YEAR_2026 = 1767225600000;
 static const char    CORNERS[] = "NESW";
@@ -32,7 +34,7 @@ static std::string letters(uint8_t mask)
 }
 
 Target::Target(Store& store, std::vector<CardFile> cards, uint32_t first_rev)
-  : store_(store), cards_(std::move(cards)), own_rev_(first_rev)
+  : store_(store), cards_(std::move(cards)), own_rev_(first_rev), cards_rev_(first_rev)
 {
 }
 
@@ -46,6 +48,21 @@ void Target::load()
   if ( store_.load_text("margins.json", text) )
   {
     margins_ = text;
+  }
+  JsonDocument own;
+  if ( store_.load_text("own_cards.json", text) && !deserializeJson(own, text) )
+  {
+    next_card_ = own["next"] | 1;
+    for (JsonObject c : own["cards"].as<JsonArray>())
+    {
+      std::string id = c["id"] | "", card;
+      serializeJson(c, card);
+      card = clean_card(card, id);
+      if ( !card.empty() && !card_file(id) )
+      {
+        cards_.push_back({id, card, true});
+      }
+    }
   }
   bool loaded = store_.load_session(session);
   JsonDocument old;                            // once the calibre was a setting: now it is the first weapon
@@ -128,6 +145,96 @@ bool Target::save_settings()
   bool ok = store_.save_text("settings.json", settings.json(true));
   storage_failed_ = !ok;
   return ok;
+}
+
+std::string Target::own_cards() const
+{
+  std::string out = "[";
+  for (const CardFile& c : cards_)
+  {
+    if ( c.own )
+    {
+      out += (out.size() > 1) ? "," : "";
+      out += c.json;
+    }
+  }
+  return out + "]";
+}
+
+// card_add, card_edit or card_remove. Returns what went wrong; then nothing has changed.
+const char* Target::change_own_cards(const std::string& what, const std::string& id, const std::string& card)
+{
+  auto at = std::find_if(cards_.begin(), cards_.end(), [&](const CardFile& c) { return c.own && (c.id == id); });
+  if ( (what != "card_add") && (at == cards_.end()) )
+  {
+    return "unknown_card";
+  }
+  std::vector<CardFile> before = cards_;
+  uint32_t              next = next_card_;
+  if ( what == "card_remove" )
+  {
+    if ( std::any_of(session.shooters.begin(), session.shooters.end(), [&](const Shooter& s) { return (s.card.card_id == id) && !s.card.shots.empty(); }) )
+    {
+      return "card_in_use";
+    }
+    cards_.erase(at);
+  }
+  else
+  {
+    if ( (what == "card_add") && ((size_t)std::count_if(cards_.begin(), cards_.end(), [](const CardFile& c) { return c.own; }) >= MOST_OWN_CARDS) )
+    {
+      return "too_many_cards";
+    }
+    std::string name = (what == "card_add") ? "own-" + std::to_string(next_card_) : id, clean = clean_card(card, name);
+    if ( clean.empty() )
+    {
+      return "bad_card";
+    }
+    if ( what == "card_add" )
+    {
+      cards_.push_back({name, clean, true});
+      next_card_++;
+    }
+    else
+    {
+      at->json = clean;
+    }
+  }
+  if ( !store_.save_text("own_cards.json", "{\"next\":" + std::to_string(next_card_) + ",\"cards\":" + own_cards() + "}") )
+  {
+    cards_ = before;
+    next_card_ = next;
+    return "storage";
+  }
+  cards_rev_++;
+  own_rev_++;
+  if ( what != "card_add" )                   // measured on the card as it was
+  {
+    JsonDocument all;
+    deserializeJson(all, margins_);
+    all.remove(id);
+    margins_ = print(all);
+    if ( all.isNull() )
+    {
+      margins_ = "{}";
+    }
+    if ( !store_.save_text("margins.json", margins_) )
+    {
+      return "storage";
+    }
+  }
+  if ( what == "card_remove" )
+  {
+    for (Shooter& s : session.shooters)
+    {
+      if ( s.card.card_id == id )
+      {
+        s.card.card_id = cards_[0].id;
+      }
+    }
+    return save_session() ? nullptr : "storage";
+  }
+  return nullptr;
 }
 
 // Finished cards must all be in the history before they disappear from the page; otherwise everything stays as it was.
@@ -216,6 +323,12 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
   {
     Weapon w;
     e = !weapon(w) ? Error::BadValue : (what == "weapon_add") ? session.weapon_add(w) : session.weapon_edit(w);
+  }
+  else if ( (what == "card_add") || (what == "card_edit") || (what == "card_remove") )
+  {
+    std::string card;
+    serializeJson(d["card"], card);
+    error = change_own_cards(what, d["id"] | "", card);
   }
   else if ( what == "session" )
   {
@@ -340,7 +453,7 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
   {
     error = text(e);
   }
-  const char* const saved_already[] = {"new_card", "shooter_remove", "session", "set", "margins", "history_delete", "time", "start", "stop", "test"};
+  const char* const saved_already[] = {"new_card", "shooter_remove", "session", "card_add", "card_edit", "card_remove", "set", "margins", "history_delete", "time", "start", "stop", "test"};
   if ( !error && std::none_of(std::begin(saved_already), std::end(saved_already), [&](const char* s) { return what == s; }) )
   {
     error = save_session() ? nullptr : "storage";
@@ -450,6 +563,7 @@ std::string Target::state() const
   d["settings"] = serialized(settings.json(false));
   d["card_full"] = std::any_of(session.shooters.begin(), session.shooters.end(), [&](const Shooter& s) { return (s.id == session.active) && s.card.full(); });
   d["open"] = settings.wifi_pwd.empty();
+  d["cards"] = cards_rev_;
   d["clock"] = clock_ != 0;                                            // false: the page should send the time
   d["history_full"] = store_.history_full();
   d["version"] = FIRMWARE_VERSION;

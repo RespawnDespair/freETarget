@@ -41,6 +41,7 @@ int main(int argc, char** argv)
       in >> before >> limit;
       std::cout << t.history(before, limit);
     }
+    else if ( what == "cards" )   std::cout << t.own_cards();
     else if ( what == "mics" )    std::cout << t.mics(0, 0, "none");
     else if ( what == "shot" )    // shot <outcome 1-4> <reason> <x> <y> <mask of microphones that heard it>
     {

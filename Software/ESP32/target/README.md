@@ -112,15 +112,21 @@ Good to know:
 
 ## Adding a card
 
-Two cards are included: 12 rings on 14 × 14 cm, and the official 10 m air rifle card. Adding one on the phone is not
-possible yet. Until then:
+Two cards are included: 12 rings on 14 × 14 cm, and the official 10 m air rifle card. For another ring card: Settings,
+Card types, Add a card.
 
-1. Copy `web/cards/rings-12-140.json` and change it. All sizes in mm; `x` and `y` are the centre of the print, measured
-   from the centre of the paper, to the right and up. `black` is the diameter of the black area.
-2. Put its name, which is also its `id`, in `web/cards/index.json`.
-3. Run `python3 tools/build_web.py`, `tests/run.sh` (it checks the card) and `./build.sh --upload`.
+1. Fill in the size of the paper, and the points and size of the outer and the inner ring. Measure across the whole ring.
+   The rings in between are evenly spaced by themselves; is one different, fill in its size under Rings in between.
+2. More than one target on the card? Choose the number and drag each one to its place, or measure its centre from the
+   left and the top edge.
+3. The page warns when a ring lies outside the opening of your frame: the target does not measure there.
 
-More than one target on a card works in the drawing and the score, but has not been shot at. Silhouettes do not work yet.
+A card can be saved as a file, for someone else to read in on the same page. There is room for 20 cards of your own.
+Several targets on one card work in the drawing and the score, but have not been shot at. Silhouettes, and making a card
+from a photo, do not work yet.
+
+To build a card into the firmware, put its file in `web/cards`, its name, which is also its `id`, in
+`web/cards/index.json`, and run `python3 tools/build_web.py`, `tests/run.sh` and `./build.sh --upload`.
 
 ## Existing freETarget programs
 

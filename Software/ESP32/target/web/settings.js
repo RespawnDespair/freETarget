@@ -1,4 +1,6 @@
 import { cardPicture, createCardView, shooterLabel } from './card_view.js';
+import { openCard, readCardFile, saveCardFile } from './card_edit.js';
+import { partsOf } from './make_card.js';
 import { shiftCard } from './scoring.js';
 import { scoreOf } from './shoot.js';
 import { button, confirm, field, fill, gently, h, number, parse, t, toast } from './ui.js';
@@ -54,12 +56,20 @@ export function showSettings(app, main) {
       h('div', { class: 'grid' }, side('left', t('left')), side('right', t('right')), side('top', t('top')), side('bottom', t('bottom'))));
   }
 
+  // A card made here has its own place on the paper already.
+  function own(c) {
+    return h('div', { class: 'grid' }, partsOf(c, 'en') && button(t('change_own_card'), () => openCard(app, c)), button(t('card_to_file'), () => saveCardFile(app, c)),
+      button(t('remove_card'), () => confirm(t('remove_card_sure', { name: app.cardName(c) }), t('remove_card'), () => app.act('card_remove', { id: c.id }))));
+  }
+
   // All cards the target knows; the chosen one shows where its print is on the paper.
   function cards() {
+    const file = h('input', { type: 'file', accept: '.json,application/json', onchange: () => file.files[0] && readCardFile(app, file.files[0]) });
     return section(null, hint(t('card_types_hint')), [...app.cards.values()].flatMap((c) => [
       h('button', { type: 'button', class: 'choice', 'aria-expanded': String(c.id === card), 'data-key': c.id, onclick: () => { card = c.id; show(); } },
         cardPicture(shiftCard(c, app.state.margins[c.id])), h('span', {}, app.cardName(c), h('small', {}, `${number(c.width, 0)} × ${number(c.height, 0)} mm`))),
-      c.id === card && print(c)]));
+      c.id === card && (app.own.has(c.id) ? own(c) : print(c))]),
+      button(t('add_card'), () => openCard(app), { class: 'main' }), button(t('card_from_file'), () => file.click()));
   }
 
   // Leaving a field saves it, also when the tap goes to another tab or card.

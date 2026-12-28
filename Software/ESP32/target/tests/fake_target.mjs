@@ -35,6 +35,7 @@ export function startFake(port = 8080, folder = mkdtempSync(join(tmpdir(), 'fake
       return send(JSON.parse(answer).ok ? 200 : 400, answer);
     }
     if (url.pathname === '/api/history') return send(200, await ask(`history ${q('before', 0)} ${q('limit', 20)}`));
+    if (url.pathname === '/api/cards') return send(200, await ask('cards'));
     if (url.pathname === '/api/mics') return send(200, await ask('mics'));
     if (url.pathname === '/api/recordings') return send(200, '');
     if (url.pathname === '/fake/shot') return send(200, await ask(`shot ${q('outcome', 1)} ${q('reason', 0)} ${q('x', 0)} ${q('y', 0)} ${q('heard', 15)}`));

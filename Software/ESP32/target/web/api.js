@@ -33,8 +33,8 @@ export function follow(onState, onConnection) {
       heard = Date.now();
       onConnection(true);
       if (state) {
-        rev = state.rev;
-        onState(state);
+        await onState(state);
+        rev = state.rev;                        // only now: when showing it failed, it is asked again
         if (!state.clock) act('time', { epoch_ms: Date.now() });
       }
     } catch (e) {

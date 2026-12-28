@@ -102,6 +102,17 @@ def main():
         assert t.act("change_weapon", weapon=new["id"]) == "ok" and t.act("change_weapon", weapon=me["weapon"]) == "ok"
         assert t.act("weapon_remove", weapon=new["id"]) == "ok" and t.state()["weapons"] == before["weapons"]
 
+    def cards():
+        own = lambda: json.loads(t.ask("GET", "/api/cards")[1])
+        had = own()
+        rings = [{"points": p, "diameter": 60 - p * 2.5} for p in range(1, 13)]
+        card = {"format": 1, "id": "x", "name": {"en": "Test", "nl": "Test"}, "width": 170, "height": 170,
+                "targets": [{"x": x, "y": y, "black": 30, "rings": rings} for x in (-50, 0, 50) for y in (-50, 0, 50)]}      # the largest there can be
+        assert t.act("card_add", card={"format": 1}) == "bad_card" and t.act("card_add", card=card) == "ok"
+        new = own()[-1]
+        assert len(own()) == len(had) + 1 and new["targets"] == card["targets"] and new["id"].startswith("own-"), new
+        assert t.act("change_card", card=new["id"]) == "ok" and t.act("card_remove", id=new["id"]) == "ok" and own() == had
+
     def session():
         wanted = [{"id": x["id"], "weapon": x["weapon"], "card": x["card"]["id"]} for x in before["shooters"] if not x["away"]]
         assert t.act("session", shooters=[], magazine=0, temperature=8) == "bad_value"
@@ -141,7 +152,7 @@ def main():
         print(f"     slowest answer {slowest[0] * 1000:.0f} ms")
 
     def too_long():
-        status = Target(host).ask("POST", "/api/action", "x" * 5000)[0]
+        status = Target(host).ask("POST", "/api/action", "x" * 9000)[0]
         assert status == 400, status
 
     def app():
@@ -158,7 +169,7 @@ def main():
         assert t.state()["settings"]["X_OFFSET"] == 2.5
 
     try:
-        for f in (state, files, buttons, shooters, weapons, session, settings, mics, many, too_long, app):
+        for f in (state, files, buttons, shooters, weapons, cards, session, settings, mics, many, too_long, app):
             check(f.__name__, f, bad)
     finally:
         t.act("set", **wanted)

@@ -129,3 +129,7 @@ dialog h2 { margin-bottom: 12px; overflow-wrap: anywhere; } dialog .shots { back
   main.shoot { max-width: 1000px; grid-template-columns: 1.3fr 1fr; align-items: start; }
   .card, .cardname { width: min(100%, 72dvh); }
 }
+.example { display: grid; justify-items: center; } .example svg { width: min(72%, 40dvh); background: #fdfdfb; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12), 0 2px 8px rgb(0 0 0 / 0.14); touch-action: none; cursor: move; user-select: none; -webkit-user-select: none; }
+.numbers { flex-wrap: wrap; } .numbers:empty { display: none; } .numbers button { flex: 1 0 44px; padding: 6px; }
+.grid .field { align-content: end; }
+summary { min-height: 44px; display: list-item; align-content: center; font-weight: 600; cursor: pointer; } details > * + * { margin-top: 8px; }
