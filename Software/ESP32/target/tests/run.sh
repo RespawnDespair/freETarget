@@ -15,6 +15,8 @@ for t in test_*.cpp; do
 done
 echo "== expected"
 python3 make_expected.py --check || bad=1
+echo "== python"
+python3 -m unittest -q test_play_recordings 2>&1 || bad=1
 if [ -d web ]; then
   echo "== web"
   node --test web/*.test.mjs || bad=1
