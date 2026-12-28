@@ -43,7 +43,8 @@ function el(name, attributes, text) {
 // Colours are attributes, not CSS, because the same drawing is also saved as a picture.
 const PAPER = '#fdfdfb', INK = '#16181a', LAST = '#ff6a13', EARLIER = '#1f8fff';
 
-function drawTarget(t) {
+function drawTarget(t, mm, numbers) {
+  const line = Math.max(0.25, 0.6 * mm);        // still visible in a small picture
   const out = [];
   const rings = [...t.rings].sort((a, b) => b.diameter - a.diameter);
   const centre = { cx: t.x, cy: -t.y };
@@ -51,9 +52,9 @@ function drawTarget(t) {
   if (t.white) out.push(el('circle', { ...centre, r: t.white / 2, fill: PAPER }));
   rings.forEach((ring, i) => {
     const inBlack = t.black && ring.diameter < t.black;
-    out.push(el('circle', { ...centre, r: ring.diameter / 2, fill: 'none', stroke: inBlack ? PAPER : INK, 'stroke-width': 0.25 }));
+    out.push(el('circle', { ...centre, r: ring.diameter / 2, fill: 'none', stroke: inBlack ? PAPER : INK, 'stroke-width': line }));
     const inner = rings[i + 1]?.diameter ?? 0, band = (ring.diameter - inner) / 2;
-    if (!inBlack && ring.diameter !== t.black && band >= 2.2) {
+    if (numbers && !inBlack && ring.diameter !== t.black && band >= 2.2) {
       const r = (ring.diameter + inner) / 4, size = Math.min(3.4, band * 0.75);
       for (const [x, y] of [[-r, 0], [r, 0], [0, -r], [0, r]]) {
         out.push(el('text', { x: t.x + x, y: -t.y + y + size * 0.36, 'font-size': size, 'text-anchor': 'middle', fill: INK, opacity: 0.75 }, ring.points));
@@ -68,7 +69,7 @@ export function drawCard(svg, card, shots, { calibre, zoom = 1, px = 360, labels
   const shown = shots.filter((s) => !s.removed && s.outcome !== 'none');
   const last = shots.filter((s) => !s.removed).at(-1);              // may be one without a position: then nothing is highlighted
   const names = labels ?? (shown.length <= 10 || zoom > 1.5);
-  const nodes = [el('rect', { x: -w / 2, y: -h / 2, width: w, height: h, fill: PAPER }), ...card.targets.flatMap(drawTarget)];
+  const nodes = [el('rect', { x: -w / 2, y: -h / 2, width: w, height: h, fill: PAPER }), ...card.targets.flatMap((t) => drawTarget(t, mm, px >= 200))];
   for (const s of shown) {
     const colour = s === last ? LAST : EARLIER, sure = s.outcome !== 'uncertain' || s.counted;
     nodes.push(el('circle', { cx: s.x, cy: -s.y, r: calibre / 2, fill: sure ? colour : PAPER, 'fill-opacity': sure ? 0.92 : 0.6,
@@ -80,6 +81,13 @@ export function drawCard(svg, card, shots, { calibre, zoom = 1, px = 360, labels
       stroke: '#ffffff', 'stroke-width': 3.5 * mm, 'stroke-linejoin': 'round', 'paint-order': 'stroke' }, s.n));
   }
   svg.replaceChildren(...nodes);
+}
+
+// A small picture of an empty card, for choosing one.
+export function cardPicture(card, px = 84) {
+  const svg = el('svg', { class: 'sample', viewBox: `${-card.width / 2} ${-card.height / 2} ${card.width} ${card.height}`, 'aria-hidden': 'true' });
+  drawCard(svg, card, [], { calibre: 1, px });
+  return svg;
 }
 
 // onTap(shot) for a tap on or near a dot, onDrag(dx, dy) in mm instead of moving the view.

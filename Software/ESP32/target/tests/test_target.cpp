@@ -123,6 +123,28 @@ TEST(new_card_for_someone_who_is_no_longer_shooting)
   CHECK(act(t, R"({"do":"new_card","card":"other","shooter":2})") == "ok");
 }
 
+TEST(another_type_of_card_keeps_the_shots)
+{
+  Folder f;
+  {
+    Store st(f.path); Target t(st, CARDS, 1);
+    shoot(t);
+    uint8_t  tag = t.session.tag();
+    uint32_t rev = t.rev();
+    CHECK(act(t, R"({"do":"change_card","card":"other","shooter":1})") == "ok" && t.rev() > rev);
+    CHECK(t.session.shooters[0].card.card_id == "other" && t.session.mode == Mode::Ready && st.history(0, 9).empty());
+    CHECK(t.sound(hit(), tag, 3000) && t.session.shooters[0].card.shots.size() == 2);      // a sound in progress still counts
+    CHECK(act(t, R"({"do":"change_card","card":"unknown"})") == "unknown_card");
+    CHECK(act(t, R"({"do":"change_card","card":"other","shooter":7})") == "other_shooter");
+    act(t, R"({"do":"stop"})");
+    CHECK(act(t, R"({"do":"change_card","card":"rings-12-140"})") == "ok" && t.session.mode == Mode::Stopped);
+    act(t, R"({"do":"change_card","card":"other"})");
+  }
+  Store st(f.path); Target t(st, CARDS, 1);
+  t.load();
+  CHECK(t.session.shooters[0].card.card_id == "other" && t.session.shooters[0].card.shots.size() == 2);
+}
+
 TEST(card_is_kept_when_history_cannot_be_written)
 {
   Folder f; Store st(f.path); Target t(st, CARDS, 1);

@@ -78,6 +78,7 @@ def main():
         assert t.act("start") == "ok" and t.state()["mode"] == "ready"
         assert t.act("nonsense") == "unknown_action" and t.act("new_card", card="nonsense") == "unknown_card"
         assert t.act("new_card", card="air-rifle-10m") == "ok" and t.act("new_card", card="air-rifle-10m") == "ok"
+        assert t.act("change_card", card="rings-12-140") == "ok" and t.act("change_card", card="air-rifle-10m") == "ok"
         s = t.state()
         assert next(x for x in s["shooters"] if x["id"] == s["active"])["card"]["id"] == "air-rifle-10m"
         assert [c["id"] for c in json.loads(t.ask("GET", "/api/history")[1])] == history     # empty cards are not kept

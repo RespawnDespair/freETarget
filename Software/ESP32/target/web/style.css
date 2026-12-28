@@ -68,9 +68,11 @@ main.shoot { padding-bottom: 104px; }
 .people span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .people .away:not([aria-pressed="true"]) { color: var(--soft); border-style: dashed; }
 .paper { position: relative; display: grid; justify-items: center; }
-.card { display: block; width: min(100%, 52dvh); min-width: 240px; background: #fdfdfb; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12), 0 2px 8px rgb(0 0 0 / 0.14); user-select: none; -webkit-user-select: none; }
+.card { display: block; width: min(100%, 48dvh); min-width: 240px; background: #fdfdfb; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12), 0 2px 8px rgb(0 0 0 / 0.14); user-select: none; -webkit-user-select: none; }
 .align .card, dialog .card { width: min(100%, 62dvh); }
 .align .card { cursor: move; }
+.cardname { justify-self: center; width: min(100%, 48dvh); min-width: 240px; min-height: 44px; margin-top: calc(-1 * var(--gap)); justify-content: space-between; gap: 12px; border-radius: 0 0 var(--radius) var(--radius); border-color: transparent; text-align: left; }
+.cardname .change { font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
 .whole { position: absolute; right: 8px; top: 8px; }
 .score { display: flex; justify-content: space-between; align-items: end; gap: 16px; }
 .score p { display: grid; grid-template-columns: auto auto; column-gap: 8px; align-items: baseline; }
@@ -94,7 +96,9 @@ section > button { justify-self: start; }
 .field { display: grid; gap: 4px; } .field > span { font-weight: 600; }
 .rows { display: grid; gap: 8px; } .rows li { display: flex; gap: 8px; align-items: center; } .rows li > input { flex: 1; min-width: 0; }
 .check { display: inline-flex; align-items: center; justify-content: center; min-width: 48px; min-height: 48px; } .check.wide { justify-content: start; gap: 10px; }
-.choice { display: flex; align-items: center; gap: 12px; min-height: 52px; padding: 0 14px; border: 1px solid var(--edge); border-radius: var(--radius); font-weight: 600; }
+.choice { display: flex; align-items: center; justify-content: start; text-align: left; gap: 14px; min-height: 52px; padding: 10px 14px; border: 1px solid var(--edge); border-radius: var(--radius); font-weight: 600; }
+.choice span { min-width: 0; overflow-wrap: anywhere; } .choice small { font-weight: 400; } .choice[aria-pressed="true"] small { color: inherit; }
+.sample { width: 84px; flex: none; background: #fdfdfb; border-radius: 3px; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.15); }
 .choice:has(:checked) { border-color: var(--go); box-shadow: inset 0 0 0 1px var(--go); }
 .shift { text-align: center; font-weight: 700; font-size: 1.1rem; }
 
@@ -116,5 +120,5 @@ dialog h2 { margin-bottom: 12px; overflow-wrap: anywhere; } dialog .shots { back
 
 @media (min-width: 860px) {
   main.shoot { max-width: 1000px; grid-template-columns: 1.3fr 1fr; align-items: start; }
-  .card { width: min(100%, 72dvh); }
+  .card, .cardname { width: min(100%, 72dvh); }
 }

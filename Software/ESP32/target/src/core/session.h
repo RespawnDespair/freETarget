@@ -56,6 +56,7 @@ public:
   Error test();
   Error switch_to(uint16_t shooter);
   Error new_card(const std::string& card_id, int64_t now_ms, bool history_full, std::optional<Card>& finished);
+  Error change_card(const std::string& card_id);     // another type: the shots stay, measuring goes on
   Error set_magazine(int size);
 
   Error remove(uint16_t shooter, uint16_t n, bool removed);

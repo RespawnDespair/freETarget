@@ -1,7 +1,7 @@
 // The page while shooting: who shoots, the card, the last shot, the list, Stop and New card.
-import { createCardView, shooterLabel } from './card_view.js';
-import { evaluate } from './scoring.js';
-import { button, dialog, fill, h, points, shotCount, t, toast } from './ui.js';
+import { cardPicture, createCardView, shooterLabel } from './card_view.js';
+import { evaluate, shiftCard } from './scoring.js';
+import { button, dialog, fill, h, number, points, shotCount, t, toast } from './ui.js';
 
 export function scoreOf(app, shooter) {
   const s = app.state, card = app.cards.get(shooter.card.id) ?? app.cards.values().next().value;
@@ -9,6 +9,18 @@ export function scoreOf(app, shooter) {
 }
 
 const describe = (shot) => (shot.outcome === 'none' ? t('no_position') : points(shot.points) + (shot.counted ? '' : `, ${t('not_counted')}`));
+
+// Picture, name and size of a card, as it is printed on this user's paper.
+const sample = (app, c) => [cardPicture(shiftCard(c, app.state.margins[c.id])), h('span', {}, app.cardName(c), h('small', {}, `${number(c.width, 0)} × ${number(c.height, 0)} mm`))];
+
+// Another type for the open card: one tap, the shots stay.
+function changeCard(app, me) {
+  dialog(t('which_card'), (close) => h('div', { class: 'stack' },
+    [...app.cards.values()].map((c) => h('button', { type: 'button', class: 'choice', 'aria-pressed': String(c.id === me.card.id), 'data-key': c.id,
+      onclick: () => { close(); if (c.id !== me.card.id) app.act('change_card', { card: c.id, shooter: me.id }); } }, sample(app, c))),
+    me.card.shots.some((s) => !s.removed) && h('p', { class: 'hint' }, t('change_keeps')),
+    button(t('cancel'), close)));
+}
 
 export function chooseCard(app) {
   const me = app.state.shooters.find((x) => x.id === app.state.active);
@@ -20,7 +32,7 @@ export function chooseCard(app) {
       close();
       await app.act('new_card', { card, shooter: me.id });
     } },
-    [...app.cards.values()].map((c) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'card', value: c.id, checked: c.id === me.card.id }), app.cardName(c))),
+    [...app.cards.values()].map((c) => h('label', { class: 'choice' }, h('input', { type: 'radio', name: 'card', value: c.id, checked: c.id === me.card.id }), sample(app, c))),
     h('p', { class: 'hint' }, full ? `${t('new_card_saves')} ` : '', t('distance_hint')),
     h('button', { class: 'main' }, full ? t('save_and_start') : t('start')), button(t('cancel'), close));
     return form;
@@ -62,8 +74,9 @@ export function showShoot(app, main) {
   const zoomOut = button(t('zoom_out'), () => view.whole(), { class: 'whole', hidden: true });
   const view = createCardView({ onTap: (shot) => shotDialog(app, me, shot), onZoom: (z) => { zoomOut.hidden = !z; } });
   const people = h('div', { class: 'people' }), score = h('div', { class: 'score' }), list = h('div', { class: 'list' }), bar = h('div', { class: 'bar' });
+  const kind = h('button', { type: 'button', class: 'cardname', onclick: () => changeCard(app, me) });
   const voice = h('p', { class: 'unseen', 'aria-live': 'polite' });
-  main.append(h('div', { class: 'left' }, people, h('div', { class: 'paper' }, view.svg, zoomOut)), h('div', { class: 'right' }, score, list), bar, voice);
+  main.append(h('div', { class: 'left' }, people, h('div', { class: 'paper' }, view.svg, zoomOut), kind), h('div', { class: 'right' }, score, list), bar, voice);
 
   function update() {
     const s = app.state;
@@ -79,6 +92,8 @@ export function showShoot(app, main) {
     }));
 
     view.show(result.card, result.shots, s.settings.CALIBRE, t('card_picture', { n: result.fired }), `${me.id} ${me.card.id} ${me.card.started}`);
+
+    fill(kind, h('span', {}, app.cardName(result.card)), h('span', { class: 'change' }, t('change')));
 
     const last = result.shots.filter((x) => !x.removed).at(-1);
     fill(score, last

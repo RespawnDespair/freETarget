@@ -178,28 +178,26 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
   else if ( what == "shooter_add" )               e = session.shooter_add(name());
   else if ( what == "shooter_rename" )            e = session.shooter_rename(id("shooter"), name());
   else if ( (what == "shooter_away") && has_on )  e = session.shooter_away(id("shooter"), on);
+  else if ( ((what == "new_card") || (what == "change_card")) && !card_file(d["card"] | "") )
+  {
+    error = "unknown_card";
+  }
+  else if ( ((what == "new_card") || (what == "change_card")) && !d["shooter"].isNull() && (id("shooter") != session.active) )
+  {
+    error = "other_shooter";                  // switched on another phone in the meantime
+  }
+  else if ( what == "change_card" )               e = session.change_card(d["card"] | "");
   else if ( (what == "new_card") || (what == "shooter_remove") )
   {
     Session             before = session;
     std::optional<Card> finished;
     std::string         card = d["card"] | "";
     uint16_t            who = (what == "new_card") ? session.active : id("shooter");
-    if ( (what == "new_card") && !card_file(card) )
+    e = (what == "new_card") ? session.new_card(card, now, store_.history_full(), finished)
+                             : session.shooter_remove(who, store_.history_full(), finished);
+    if ( e == Error::None )
     {
-      error = "unknown_card";
-    }
-    else if ( (what == "new_card") && !d["shooter"].isNull() && (id("shooter") != session.active) )
-    {
-      error = "other_shooter";                // switched on another phone in the meantime
-    }
-    else
-    {
-      e = (what == "new_card") ? session.new_card(card, now, store_.history_full(), finished)
-                               : session.shooter_remove(who, store_.history_full(), finished);
-      if ( e == Error::None )
-      {
-        error = finish(before, *before.find(who), finished, now);
-      }
+      error = finish(before, *before.find(who), finished, now);
     }
   }
   else if ( what == "set" )

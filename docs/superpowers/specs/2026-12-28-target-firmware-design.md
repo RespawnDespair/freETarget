@@ -194,6 +194,8 @@ everything comes from the target.
 - **New card**: for the active shooter. Asks which card (the current one is preselected), then saves the old card in the history and starts an empty one. A card without shots is not saved.
 - **A shot in the list** can be removed (for example a dry fire or a tap on the frame), with an undo.
   Numbers of the other shots do not change.
+- **Card type** (asked by Jelle): the name of the card stands under it, as a button. It opens the list of cards, each with a small picture;
+  one tap changes the type of the open card. The shots stay and are counted again. New card shows the same pictures.
 - **Settings**: see below.
 - A new shot appears within 1 s after impact. When the phone wakes up or reconnects, the page is correct again within 3 s, without a manual reload.
 - Several phones may be connected; all show the same card. Two phones must work; more is a bonus.

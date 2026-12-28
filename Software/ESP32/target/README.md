@@ -96,6 +96,7 @@ Use the USB socket marked `COM` or `UART`. If the upload does not start, hold `B
 
 Good to know:
 
+- Wrong type of card on the screen? Tap its name under the card and choose another. The shots stay and are counted again.
 - **Wait until the shot is on the phone, and then one second more.** After each shot the target saves it and waits for
   silence. It misses a shot fired in that time. That usually takes 0.8 s and at most took 1.7 s.
 - A dot with a question mark is uncertain and does not count until you tap it and say so.

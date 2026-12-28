@@ -9,7 +9,7 @@ import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { startFake } from './fake_target.mjs';
 
-const OUT = fileURLToPath(new URL('./out/page', import.meta.url)), PORT = 8791;
+const OUT = fileURLToPath(new URL('./out/page', import.meta.url)), PORT = Number(process.env.PORT ?? 8791);
 const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
 mkdirSync(OUT, { recursive: true });
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
@@ -130,9 +130,22 @@ try {
     await shot(3, 3); await shot(-9, 12); await b.text('Nu: Anna'); await b.picture('next');
     await b.tap('Anna schiet'); await b.text('Hang de kaart van Anna op'); await b.tap('Verder met deze kaart'); await b.text('Klaar');
   });
+  await step('another type of card, straight from the shooting page', async () => {
+    await a.until(`document.querySelector('[data-key="who1"]').getAttribute('aria-pressed') === 'true'`);
+    const before = (await state()).shooters[0].card.shots.length;
+    await a.picture('card-button');
+    await a.run(`document.querySelector('.cardname').click()`); await a.text('Your shots stay');
+    assert.equal(await a.run(`document.querySelectorAll('dialog svg').length`), 2);
+    await a.picture('change-card');
+    await a.run(`document.querySelector('dialog [data-key="air-rifle-10m"]').click()`);
+    await a.until(`document.querySelector('.cardname').innerText.includes('Air rifle 10 m') && !document.querySelector('dialog')`);
+    let s = await state(); assert.equal(s.shooters[0].card.id, 'air-rifle-10m'); assert.equal(s.shooters[0].card.shots.length, before);
+    await a.run(`document.querySelector('.cardname').click()`); await a.run(`document.querySelector('dialog [data-key="rings-12-140"]').click()`);
+    await a.until(`document.querySelector('.cardname').innerText.includes('12 rings')`);
+  });
   await step('new card and history', async () => {
     await a.until(`document.querySelector('[data-key="who1"]').getAttribute('aria-pressed') === 'true'`);
-    await a.tap('New card'); await a.text('Which card is hanging?'); await a.picture('new-card'); await a.tap('Air rifle 10 m'); await a.tap('Save and start');
+    await a.tap('New card'); await a.text('Which card is hanging?'); assert.equal(await a.run(`document.querySelectorAll('dialog svg').length`), 2); await a.picture('new-card'); await a.tap('Air rifle 10 m'); await a.tap('Save and start');
     await a.text('No shots yet'); assert.equal((await state()).shooters[0].card.id, 'air-rifle-10m');
     await a.tap('History'); await a.text('Anna'); await a.picture('history');
     await a.run(`document.querySelector('.cards button').click()`); await a.text('Save to phone'); await a.picture('old-card'); await a.tap('Save to phone');

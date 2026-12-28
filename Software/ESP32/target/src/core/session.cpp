@@ -152,6 +152,13 @@ Error Session::new_card(const std::string& card_id, int64_t now_ms, bool history
   return Error::None;
 }
 
+Error Session::change_card(const std::string& card_id)
+{
+  find(active)->card.card_id = card_id;
+  rev++;
+  return Error::None;
+}
+
 Error Session::set_magazine(int size)
 {
   if ( (size < 0) || (size > 100) )
