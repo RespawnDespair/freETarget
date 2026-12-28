@@ -1,0 +1,356 @@
+# Target firmware: design
+
+Status: **draft, not yet approved by Jelle.**
+
+Own firmware for an acoustic air-rifle target: an ESP32-S3 with four KY-037 microphones, its own
+WiFi hotspot and a phone page. The housing is a separate project (`e-target` in the workshop-designs
+repository); this document only covers what runs on the board and on the phone.
+
+## Intent
+
+Shoot at a paper card and see on your phone where you hit and what it scored, without a laptop.
+Put the target down, plug in USB-C, join its WiFi, shoot.
+
+The measuring principle is proven. On 28 December 2026, 33 pellets were fired at four cards with a
+MacBook doing the arithmetic. No microphone missed a shot. On cards 1 to 3, 20 of 22 positions are
+within about 3 mm when recalculated with the latest software. Six of those 20 were rejected or more than 1 cm off at the
+moment of shooting; the correction was designed on those same six, and then worked live on two other shots. Card 4, shot from 8 m, was within about 2 mm
+until the paper was shot to pieces, without any correction.
+This project moves that result into the target itself and makes it pleasant to use.
+
+## Goals
+
+What Jelle asked for:
+
+- Choose the card you are shooting at, on the phone.
+- Start a new card.
+- Change settings.
+- Tell the target to **stop measuring**, for example while hanging a card.
+- Support many cards eventually: 14 x 14, 17 x 17, cards with one target, cards with five targets, silhouettes.
+- Let users **add their own card**.
+- **Others must be able to rebuild it.**
+- Interface switchable between English and Dutch. English for now, also in the design.
+- Own firmware, extended with what is useful from the existing freETarget projects.
+
+### Non-goals
+
+- Competition-grade scoring. The accuracy measured so far is millimetres, not tenths.
+- An app to install. The page is served by the target.
+- Internet, accounts or a cloud service.
+- PDM or I2S microphones (parked by Jelle).
+
+### Anti-goals
+
+- **Showing a position it does not trust.** A shot that cannot be placed is shown as "no position", never as a guess.
+- **Losing a card** because a phone fell asleep, a page reloaded or the power dropped.
+- **A target only its maker can operate:** no serial console needed for normal use.
+- **Light mistaken for safety.** The light says something about the target, never about the range.
+
+## Approaches
+
+| | For | Against |
+|---|---|---|
+| **1. Own firmware, freETarget messages** (chosen by Jelle) | Built around the KY-037 and our correction; phone page and card files as wanted | More to write |
+| 2. Convert the official ESP32-S3 firmware | OTA, match timers and more already exist | Written for its own board with external clocks and counters: its core would have to be replaced. Page is a fixed 1183 x 767 canvas; card list is fixed, ten equal rings, no silhouettes |
+| 3. Minimalist firmware plus an existing app | Least work | No iPhone version, and no own cards |
+
+## Stages
+
+Each stage is usable by itself and gets its own plan. **This document specifies stage 1 completely.**
+Stages 2 to 4 are described far enough to keep stage 1 from blocking them; each gets its own design first.
+
+1. **Shooting without a laptop**, on the present test frame: measure, hotspot, phone page.
+2. **Cards**: add your own from a photo, share them, several targets, silhouettes.
+3. **The box**: light, paper feed, button, status screen.
+4. **Rebuilding**: install from a web page, update over WiFi, guided microphone set-up, build guide.
+
+## Stage 1: shooting without a laptop
+
+### Hardware
+
+ESP32-S3 DevKitC-1 N16R8. KY-037 modules on 3.3 V, `D0` to GPIO 4, 5, 6 and 7.
+
+| | Test frame (default in stage 1) | Box (stage 3) |
+|---|---|---|
+| Microphone to opposite microphone (`SENSOR`) | 260 mm | 300 mm |
+| Card or strip to microphone plane (`Z_OFFSET`) | 13 mm | 13 mm |
+| Opening | square, 130 mm | round, 140 mm |
+| Corner order of GPIO 4..7 (`MIC_ORDER`) | `ENSW` | `NESW` |
+
+The microphones sit on the diagonals. Seen from the front: N top left, E top right, S bottom right,
+W bottom left. Coordinates are mm from the centre, x to the right, y up.
+
+### Measuring
+
+The method is that of `Software/ESP32/shot_test`, which recorded every shot above:
+
+- Core 1 does nothing but measure. It polls the four pins in one register read with its interrupts
+  off, in slices of 20 ms. After the first change it records every change for 100 ms, on one clock.
+- An output counts as active until it has been idle for 20 us, because the LM393 chatters at over 1 MHz near its threshold.
+- After a recording the target is deaf until all four outputs have been quiet for 300 ms. Quiet means low: with the microphones
+  tuned as in the KY-037 notes, `D0` is low at rest and high on sound. (`shot_test` accepts any steady level as quiet; the Fault state below needs this stricter rule.)
+- WiFi, web server, storage and later the lights and motor run on core 0.
+
+MCPWM hardware capture is the obvious alternative and was measured to be jitter-free. It is **not**
+used: an earlier sketch with it (`mic_test`) lost edges, because chatter overwrote the captured time
+before the interrupt had read it. The polling method has real shots behind it.
+
+**First thing to prove in the plan:** that core 1 still times correctly while core 0 serves the page to two phones. The board can
+test this without shooting: play stored recordings out on spare pins, feed those to the measuring code, and compare. Requirements, over 200 playbacks:
+
+- The first edge of every microphone, and every later pulse that follows more than 25 us of quiet, is within 1 us of the recording. Shorter gaps and
+  the ends of pulses are not compared: the stored recordings have already been through the 20 us rule, so they cannot come back identical.
+- `judge_first` gives the same outcome for the playback as for the original, with positions within 0.5 mm.
+- **It keeps running for 8 hours** with WiFi on and a playback every minute, without a restart. `shot_test` restarted once by itself on
+  27 December ("Interrupt wdt timeout on CPU0"); the cause is unknown. It did not happen on 28 December.
+
+If this fails, stop and reconsider the measuring method before building on it.
+
+**Writing to flash** halts both cores for a moment, so the target only writes while it is not listening: in the quiet time after a shot, or in a
+short announced pause (at most 0.5 s) when someone changes something on the page. A sound during that pause is not recorded.
+
+### Calculating
+
+`shot_analysis.py` (`judge_first`, `locate`, `repair`) is the reference. The firmware is a C++ version of the same rules:
+
+1. The first rising edge of each microphone is the shot. All four must fall within 1.1 ms.
+2. Least-squares position from the four times. The leftover error (residual) says whether they agree.
+3. If the residual exceeds 1.5 mm, assume one microphone fired too early: try its next pulses, at most
+   four and at most 300 us later. Keep the outcomes inside the opening with a residual of at most 1.5 mm. If they all lie within 5 mm of the best one, use the best; otherwise do not guess.
+4. If something fired more than 1.1 ms before the loudest sound, the microphones are too sensitive: no position.
+5. A position more than 10 mm outside the opening is never a hit, however well the microphones agree.
+6. Speed of sound: 331.3 + 0.606 x temperature (m/s). The temperature is a setting. Being 10 degrees off
+   shifts a hit 40 mm from the centre by about 0.7 mm. The chip's own sensor measures the chip, not the air, and is not used.
+
+The outcome for the user:
+
+| Outcome | When | On the page |
+|---|---|---|
+| **Hit** | residual at most 1.5 mm, inside the opening | dot and points |
+| **Hit, corrected** | step 3 succeeded | dot and points, marked "corrected" |
+| **Hit, uncertain** | residual 1.5 to 4 mm, no correction found | hollow dot with "?", **not counted**; tap it to count its points after all |
+| **No position** | anything else heard by at least two microphones | in the list with the reason, no dot, no points |
+| *(ignored)* | one microphone only | only counted on the microphone page |
+
+An uncertain hit is not counted by itself because two of them on card 3 turned out to be more than a centimetre off.
+
+This part is plain C++ without Arduino code, so it also compiles on a computer. **Requirement:** for every
+recording from 27 and 28 December, the C++ and Python versions give the same outcome and positions within 0.1 mm.
+The recordings are copied into this repository, so others can run the tests.
+
+Known limit: a pellet through the plastic edge of the card holder was once reported as good, about 2 cm off. Four microphones cannot always see that.
+
+### States
+
+```
+ power on -> STARTING -> READY <-> STOPPED
+                           |  ^             |
+                           v  |             v
+                          FAULT          TESTING
+```
+
+- **Starting:** shorter than 5 s. The last card, its shots and all settings come back.
+- **Ready:** every sound is judged.
+- **Stopped:** everything is ignored until someone presses Start. Nothing heard while stopped is added later.
+- **Testing:** the microphone page is in use. Sounds show up there and nowhere else: not on the card, not in the recordings, not in
+  an app, and not as a fault. It ends in Stopped, by a button or by itself after 5 minutes.
+- **Fault:** an output is high or keeps switching for more than 3 s without a pause, or one microphone stayed silent in three successive shots that the
+  other three heard. The page names the microphone and its corner. The first clears itself when the output is quiet;
+  the second clears at the next shot heard by all four, so measuring continues in this fault.
+
+After a power cycle the target is Ready, not Stopped: "plug in and shoot" is what the housing design promises.
+
+### Phone page
+
+One page, made for a phone held upright, also usable on a tablet or laptop. It works without internet:
+everything comes from the target.
+
+```
++------------------------------+
+| ● Ready               ⚙      |
+|                              |
+|        .-----------.         |
+|      /   .-----.     \       |
+|     |  /  (3)    \    |      |   card with numbered dots,
+|     | |  (1) o    | |        |   last shot highlighted
+|     |  \    (2)  /    |      |   pinch to zoom
+|      \   '-----'     /       |
+|        '-----------'         |
+|                              |
+|  Last: 9          Total: 27  |
+|  Shots: 3                    |
+|  3   9                       |
+|  2   8   corrected           |
+|  1  10                       |
+|                              |
+| [ Stop ]      [ New card ]   |
++------------------------------+
+```
+
+- **Stop / Start**: one button. While stopped, the top of the page is red and says "Stopped: shots are ignored".
+- **New card**: asks which card (the current one is preselected), then clears the shots after a confirmation.
+- **A shot in the list** can be removed (for example a dry fire or a tap on the frame), with an undo.
+  Numbers of the other shots do not change.
+- **Settings**: see below.
+- A new shot appears within 1 s after impact. When the phone wakes up or reconnects, the page is correct again within 3 s, without a manual reload.
+- Several phones may be connected; all show the same card. Two phones must work; more is a bonus.
+- The target keeps the state; the phone draws the card and counts the points.
+
+**Language:** all texts live in one file, with English and Dutch side by side. English is the default; the choice is
+remembered per phone. The firmware sends codes, never sentences. A test fails if a text is missing in either language.
+
+### Cards
+
+Each card is one JSON file on the target. The same format has to carry stage 2, so it already allows several
+targets; stage 1 only draws and scores rings.
+
+```json
+{
+  "format": 1,
+  "id": "rings-12-140",
+  "name": { "en": "12 rings, 14 x 14", "nl": "12 ringen, 14 x 14" },
+  "width": 140, "height": 140,
+  "targets": [
+    { "x": 0, "y": 0, "black": 32,
+      "rings": [ { "points": 1, "diameter": 120 }, { "points": 12, "diameter": 4 } ] }
+  ]
+}
+```
+
+- Sizes in mm, positions from the centre of the card. `black` is the diameter of the black area.
+- A shot belongs to the nearest target (as in the official firmware) but keeps its true place on the card.
+- **Scoring:** a hit counts for the highest ring its edge touches: distance to the centre minus half the calibre
+  is at most the radius of the ring. The calibre is a setting, 4.5 mm by default.
+- **Whole points only.** With a few mm of error, decimals would promise what is not measured. Near a line a shot can be one point off; the settings page says so.
+- **The first card is the one Jelle shoots at.** It is not an official air-rifle card: it has 12 rings. Estimated from a photo, ring 1 is about 120 mm and the black
+  about 32 mm. **Jelle measures the real diameters with callipers (asked); the card file waits for them, the rest of the work does not.** An official 10 m air-rifle card
+  (ring 1 45.5 mm, 2.5 mm between rings, black 30.5 mm) is included as the second one.
+
+### Settings
+
+| Setting | freETarget name | Default |
+|---|---|---|
+| Name of the target, also of the hotspot | `NAME_TEXT` | `TARGET` |
+| Hotspot password; empty means open | `WIFI_PWD` | empty |
+| Temperature in degrees C | `TEMPERATURE` | 20 |
+| Correction right / up in mm | `X_OFFSET`, `Y_OFFSET` | 0 |
+| Pellet calibre in mm | own | 4.5 |
+| *Frame:* microphone distance, depth, opening, corner order | `SENSOR`, `Z_OFFSET`, own, `MIC_ORDER` | test frame |
+
+Frame settings are in a separate section, with a button for "test frame" and one for "box".
+
+**Aligning.** The test frame showed a constant shift of about 1.7 mm. To remove it: shoot at least five
+shots, press Align, and drag all dots together until they cover the holes in your card. The page saves the shift.
+Shots are stored without the correction, so it also applies to the card you are looking at.
+
+**Microphone page.** Per corner: quiet or active now, number of pulses in the last shot, and how often it was the only one or the
+missing one. A button "Test microphones" starts Testing: snap your fingers and see which corner reacts, without a computer.
+It also offers a download of the last 50 recordings, in the format of the present test recordings, so a strange shot can be examined later.
+
+### Network
+
+- Hotspot `FET-<name>`, address `192.168.10.9`, page at `http://192.168.10.9`, and `http://target.local` where the phone supports it.
+- Open by default, like the existing minimalist WiFi firmware. **Anyone in range can then operate the target.** The settings page says so next to the password field.
+- No login page that pops up by itself: phones open it in a stripped-down browser that disconnects when closed.
+
+**freETarget messages.** The same target can be used with existing apps, over TCP port `1090` and USB serial at 115200:
+
+- `?` answers with one JSON object holding the settings, always including `NAME_ID`, `SENSOR`, `LED_BRIGHT` and `PAPER_TIME`. The desktop app recognises a target by these.
+- `{"X_OFFSET":-1.7}` stores a setting; `ECHO` returns them. The password is never returned.
+- `VERSION` answers with the firmware version. Unknown commands are ignored.
+- Every counted hit is sent as `{"shot":1, "miss":0, "name":"TARGET", "time":3.21, "x":-4.25, "y":7.10}`; no position and uncertain hits are sent as `"miss":1`, because an app cannot show doubt.
+- Shots are not sent again on reconnecting, because an app might count them twice.
+
+Requirement: freETarget Minimalist for macOS, v0.3.11-beta.1 (`DaveStruve/freETarget-Minimalist-Desktop`), connects, reads the settings (it sends `?`) and shows five replayed shots in the right place.
+
+### Storage
+
+Settings, cards, the current card with its shots, and the last 50 recordings survive a power cut. A shot is saved during the
+quiet time after its recording. From the start, the flash
+is divided with room for two firmware versions, so updating over WiFi (stage 4) does not erase anyone's cards.
+
+### Done when
+
+1. All automatic tests pass: recordings, scoring at ring edges, card files, both languages.
+2. The timing proof passes with two phones connected.
+3. Without a laptop in the room: power on, join, choose the card, shoot 20 shots, stop, hang a new card, start, shoot again.
+4. For those shots, after aligning: at least 18 of 20 within 3 mm of the hole, none marked as a normal hit while more than 6 mm off. Use fresh cards, at most ten shots each.
+5. Pulling the plug halfway through a card loses no shot that was already on the page.
+6. The page works on an iPhone and an Android phone.
+
+## Later stages
+
+### Stage 2: cards
+
+Add a card on the phone: choose or take a photo, tap the four corners and enter the size (this removes perspective),
+tap the centre, drag the outer ring, give the number of rings, name it, save. The phone does the work; the target stores the result.
+Ring sizes can also be typed in. Copy a target to make a five-target card. Silhouettes: tap the outline, then hit/miss or points per zone.
+A card can be saved as a file and given to someone else. The page warns when a target lies outside the opening.
+
+Still open: how Jelle wants silhouettes to score, and which cards come first. Five-target cards may not fit the round
+140 mm window and the 90 mm paper strip of the box; the page can warn, not solve it.
+
+### Stage 3: the box
+
+Behaviour is fixed in `design-box.md` of the housing project:
+
+- Pins: motor 10 to 13, light 16, feed button 17, screen 8 (SDA) and 9 (SCL). Avoid 0, 3, 19, 20, 35 to 37, 43 to 46 and 48.
+- White: ready. Green: shot registered, until the paper has moved. Red: starting, fault, or stopped on the page.
+- Screen: WiFi name, address, ready or not, number of shots.
+- 10 mm of paper is 611 motor steps in about 1.2 s; coils off afterwards. Light limited to 1 A.
+- No change of light, screen or motor between the first edge of a shot and the end of its recording. The target is deaf while the motor runs.
+
+Paper movement is supported by card 4: where the paper was gone, positions were 3 to 6 mm off. Borrowed from the official firmware: move after every *n* shots.
+
+### Stage 4: rebuilding
+
+Install from a web page with one button (Chrome or Edge on a computer), update over WiFi with fallback to the previous version, join a home network
+instead of the hotspot, guided microphone set-up including detection of swapped corners, and a build guide.
+
+## Learned from the official firmware
+
+Read in `ten-point-nine/freETarget`, `Software/ESP32`, version of 19 December 2026.
+
+| Their solution | For us |
+|---|---|
+| Shot goes to the nearest target of a multi-target card | Used, stage 1 |
+| Calibration shifts the centre of a group of shots onto the real holes | Used as Align, stage 1 |
+| Reports a microphone that is active right after arming | Used as Fault, stage 1 |
+| New visitors get all shots so far | Used on our page, stage 1 |
+| Paper after every *n* shots, or only for shots in the black | First part used, stage 3 |
+| Two firmware slots with fallback | Used, stage 4; flash divided for it in stage 1 |
+| Two thresholds per microphone, to correct for a slowly rising sound | Same problem as our early microphone, but needs extra electronics. Ours is solved with the later pulses |
+| Sensor for a pellet hitting the frame | Would catch our one false "good". Extra hardware; worth considering for the box |
+| Direction-dependent correction from a scanned card | Not now: about 1 mm was left after a plain shift |
+| Humidity in the speed of sound | Not needed: far below our measuring error |
+
+Their calculation does not check whether the four microphones agree. Ours does, and that check is what rejects bad shots.
+
+## Constraints
+
+- MIT licence, as freETarget. Ideas are borrowed; if code is copied, its notice goes with it.
+- Arduino core 4.0.0 for ESP32, built with `arduino-cli`, so others can use the ordinary Arduino IDE.
+- The page uses no external files. Photos in stage 2 use an ordinary file field, because camera access from a page needs HTTPS.
+- Branch `esp32-port`; code in `Software/ESP32/target`.
+
+## Left to the builder
+
+- Division into source files, as long as calculation and scoring stay testable on a computer.
+- How the page receives updates, and which web server.
+- How the state is stored, and how a half-written file is prevented.
+- Exact look of the page, within the sketch above.
+
+## Calls made by Claude
+
+Jelle did not say these himself; they are listed so they can be corrected.
+
+- Four stages, in this order.
+- Polling on one core instead of hardware capture. This reverses what Claude said earlier.
+- Whole points only.
+- After a power cut the target is Ready, with the same card and shots.
+- Hotspot open by default.
+- Removing a single shot from the list.
+- An uncertain hit does not count until someone taps it.
+- A short pause in listening (at most 0.5 s) when something is changed on the page.
+- Finished cards are **not** kept: New card clears the old one. *Asked to Jelle, not answered yet.*
+- English default, choice remembered per phone.
