@@ -1,0 +1,29 @@
+{
+  "format": 1,
+  "id": "air-rifle-10m",
+  "name": {
+    "en": "Air rifle 10 m",
+    "nl": "Luchtgeweer 10 m"
+  },
+  "width": 80,
+  "height": 80,
+  "targets": [
+    {
+      "x": 0,
+      "y": 0,
+      "black": 30.5,
+      "rings": [
+        {"points": 1, "diameter": 45.5},
+        {"points": 2, "diameter": 40.5},
+        {"points": 3, "diameter": 35.5},
+        {"points": 4, "diameter": 30.5},
+        {"points": 5, "diameter": 25.5},
+        {"points": 6, "diameter": 20.5},
+        {"points": 7, "diameter": 15.5},
+        {"points": 8, "diameter": 10.5},
+        {"points": 9, "diameter": 5.5},
+        {"points": 10, "diameter": 0.5}
+      ]
+    }
+  ]
+}
