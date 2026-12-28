@@ -48,3 +48,13 @@ export function checkCard(card) {
   }
   return [...wrong];
 }
+
+// Everything needed to show a card: moved print, corrected places, points (null without a position) and total.
+export function evaluate({ card, margins, calibre, dx, dy, shots }) {
+  const moved = shiftCard(card, margins);
+  const placed = shots.map((s) => {
+    const at = { ...s, x: s.x + dx, y: s.y + dy };
+    return { ...at, points: s.outcome === 'none' ? null : score(moved, at, calibre).points };
+  });
+  return { card: moved, shots: placed, total: total(moved, placed, calibre), fired: shots.filter((s) => !s.removed).length };
+}

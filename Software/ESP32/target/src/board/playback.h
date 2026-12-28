@@ -5,4 +5,4 @@
 
 #define PLAYBACK_PIN 10
 void playback_begin();                                // after measure_begin; takes over the serial port
-void playback_report(const Recording*);               // before the recording is released
+void playback_report(const Recording*, uint32_t shown_after_ms);     // before the recording is released

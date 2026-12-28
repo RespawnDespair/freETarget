@@ -1,0 +1,162 @@
+#!/usr/bin/env node
+// Walks through the page in Chrome, against the real logic (fake_target.mjs), in two phone sizes and both languages.
+// Pictures of every view go to tests/out/page. Needs Chrome (or set CHROME), so it is not part of run.sh.
+import assert from 'node:assert/strict';
+import { spawn } from 'node:child_process';
+import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { startFake } from './fake_target.mjs';
+
+const OUT = fileURLToPath(new URL('./out/page', import.meta.url)), PORT = 8791;
+const CHROME = process.env.CHROME ?? '/Applications/Google Chrome.app/Contents/MacOS/Google Chrome';
+mkdirSync(OUT, { recursive: true });
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+const target = startFake(PORT);
+const chrome = spawn(CHROME, ['--headless=new', '--remote-debugging-port=0', '--no-first-run', '--hide-scrollbars', `--user-data-dir=${mkdtempSync(join(tmpdir(), 'page-test-'))}`, 'about:blank'], { stdio: ['ignore', 'ignore', 'pipe'] });
+const endpoint = await new Promise((done) => { let all = ''; chrome.stderr.on('data', (d) => { all += d; const m = all.match(/ws:\/\/\S+/); if (m) done(m[0]); }); });
+const devtools = `http://${new URL(endpoint).host}`;
+
+const problems = [];
+async function phone(width, height, lang, dark = false) {
+  const tab = await (await fetch(`${devtools}/json/new?about:blank`, { method: 'PUT' })).json();
+  const ws = new WebSocket(tab.webSocketDebuggerUrl), waiting = new Map();
+  let id = 0;
+  await new Promise((r) => { ws.onopen = r; });
+  ws.onmessage = ({ data }) => {
+    const m = JSON.parse(data);
+    if (m.id) { waiting.get(m.id)(m); waiting.delete(m.id); }
+    if (m.method === 'Runtime.exceptionThrown') problems.push(m.params.exceptionDetails.exception?.description ?? m.params.exceptionDetails.text);
+    if (m.method === 'Log.entryAdded' && m.params.entry.level === 'error' && !/400/.test(m.params.entry.text)) problems.push(m.params.entry.text);
+  };
+  const send = (method, params = {}) => new Promise((done) => { waiting.set(++id, done); ws.send(JSON.stringify({ id, method, params })); });
+  const run = async (expression) => {
+    const { result } = await send('Runtime.evaluate', { expression, awaitPromise: true, returnByValue: true });
+    if (result.exceptionDetails) throw new Error(`${expression}: ${result.exceptionDetails.exception?.description}`);
+    return result.result.value;
+  };
+  const until = async (expression, what = expression) => {
+    for (let i = 0; i < 60; i++) { if (await run(expression)) return; await sleep(50); }
+    await p.picture('FAILED');
+    throw new Error(`waited in vain for: ${what}`);
+  };
+  const p = {
+    run, until, send, name: `${width}-${lang}${dark ? '-dark' : ''}`,
+    text: (s) => until(`document.body?.innerText.includes(${JSON.stringify(s)})`, s),
+    async tap(text) {
+      const find = `[...(document.querySelector('dialog[open]') ?? document).querySelectorAll('button, a, label')].find((e) => e.offsetParent !== null && !e.disabled && (e.innerText.trim() === ${JSON.stringify(text)} || e.getAttribute('aria-label') === ${JSON.stringify(text)} || e.innerText.trim().startsWith(${JSON.stringify(text + '\n')})))`;
+      await until(`!!${find}`, `button ${text}`);
+      await run(`${find}.click()`);
+      await sleep(60);
+    },
+    async type(key, value) { await run(`(() => { const e = document.querySelector('[data-key="${key}"]'); e.focus(); e.value = ${JSON.stringify(value)}; e.dispatchEvent(new Event('change', { bubbles: true })); e.blur(); })()`); await sleep(150); },
+    async picture(name, whole = false) {
+      await sleep(200);
+      const wide = await run('document.documentElement.scrollWidth - innerWidth');
+      if (wide > 0) problems.push(`${p.name} ${name}: ${wide} px too wide`);
+      const small = await run(`[...document.querySelectorAll('button, a, select, input:not([type=checkbox]):not([type=radio])')].filter((e) => e.offsetParent && (e.getBoundingClientRect().height < 44)).map((e) => e.innerText || e.dataset.key)`);
+      if (small.length) problems.push(`${p.name} ${name}: lower than 44 px: ${small}`);
+      const { result } = await send('Page.captureScreenshot', { captureBeyondViewport: whole, ...(whole && { clip: { x: 0, y: 0, width, height: await run('document.documentElement.scrollHeight'), scale: 1 } }) });
+      writeFileSync(`${OUT}/${name}-${p.name}.png`, Buffer.from(result.data, 'base64'));
+    },
+  };
+  for (const domain of ['Page', 'Runtime', 'Log']) await send(`${domain}.enable`);
+  await send('Emulation.setDeviceMetricsOverride', { width, height, deviceScaleFactor: 2, mobile: true });
+  await send('Emulation.setTouchEmulationEnabled', { enabled: true });
+  await send('Emulation.setFocusEmulationEnabled', { enabled: true });      // both phones are awake
+  await send('Emulation.setEmulatedMedia', { features: [{ name: 'prefers-color-scheme', value: dark ? 'dark' : 'light' }] });
+  await send('Page.addScriptToEvaluateOnNewDocument', { source: `if (location.port && !sessionStorage.seen) { sessionStorage.seen = 1; localStorage.language = '${lang}'; }` });
+  await send('Page.navigate', { url: `http://localhost:${PORT}/` });
+  return p;
+}
+const shot = async (x, y, more = '1 0') => { const [o, r] = more.split(' '); return JSON.parse(await target.ask(`shot ${o} ${r} ${x} ${y} 15`)).ok; };
+const state = async () => JSON.parse(await target.ask('state 0'));
+const step = async (name, fn) => { await fn(); console.log('ok  ', name); };
+
+try {
+  const a = await phone(375, 667, 'en'), b = await phone(412, 915, 'nl');
+  await step('first look', async () => {
+    await a.text('Ready'); await b.text('Klaar'); await a.text('No shots yet');
+    await a.picture('empty');
+    assert.equal((await state()).clock, true);
+  });
+  await step('shots appear by themselves, with points', async () => {
+    await shot(1.25, -0.4); await shot(14, 6); await shot(-22, 9, '2 0');
+    await a.text('corrected'); await b.text('gecorrigeerd');
+    await shot(-3, -30, '3 0'); await shot(0, 0, '4 1');
+    await a.text('uncertain, not counted'); await a.text('no position');
+    await a.picture('shoot'); await b.picture('shoot');
+  });
+  await step('count an uncertain shot, remove one, undo', async () => {
+    const total = () => a.run(`Number(document.querySelector('.score p:last-child strong').innerText)`), before = await total();
+    await a.run(`document.querySelector('[data-key="shot4"]').click()`);
+    await a.picture('uncertain'); await a.tap('Count this shot');
+    await a.until(`Number(document.querySelector('.score p:last-child strong').innerText) > ${before}`);
+    const more = await total();
+    await a.run(`document.querySelector('[data-key="shot1"]').click()`); await a.tap('Remove this shot');
+    await a.text('Shot 1 removed'); await a.until(`Number(document.querySelector('.score p:last-child strong').innerText) === ${more - 12}`);
+    await a.tap('Undo'); await a.until(`Number(document.querySelector('.score p:last-child strong').innerText) === ${more}`);
+  });
+  await step('settings: shooters, a refused value, the print', async () => {
+    await a.tap('Settings'); await a.text('Shooters'); await a.picture('settings', true);
+    await a.type('name1', 'Anna');
+    await a.run(`(() => { const i = document.querySelector('[data-key="new"]'); i.focus(); i.value = 'Jan "Piet" <b>é😀'; i.form.requestSubmit(); })()`);
+    await a.until(`document.querySelector('[data-key="name2"]')?.value === 'Jan "Piet" <b>é😀'`);
+    await a.type('SENSOR', '5'); await a.text('does not accept'); assert.equal(await a.run(`document.querySelector('[data-key="SENSOR"]').value`), '260');
+    await a.type('X_OFFSET', '-1,5'); assert.equal((await state()).settings.X_OFFSET, -1.5);
+    await a.type('sideleft', '72'); assert.equal((await state()).margins['rings-12-140'].left, 72);
+    await b.tap('Instellingen'); await b.text('Schutters'); await b.picture('settings', true); await b.tap('Terug');
+  });
+  await step('align: drag five dots', async () => {
+    await shot(5, 5); await shot(8, -4); await shot(-6, 2);
+    await a.run('0'); await a.until(`[...document.querySelectorAll('button')].some((x) => x.innerText === 'Align with your card' && !x.disabled)`);
+    await a.tap('Align with your card'); await a.text('0 mm right');
+    await a.run(`document.querySelector('.card').scrollIntoView({ block: 'center' })`);
+    const r = await a.run(`(() => { const b = document.querySelector('.card').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, mm: b.width / 140.5 }; })()`);
+    for (const [type, d] of [['mousePressed', 0], ['mouseMoved', 5], ['mouseMoved', 10], ['mouseReleased', 10]]) await a.send('Input.dispatchMouseEvent', { type, x: r.x + d * r.mm, y: r.y, button: 'left', buttons: 1, clickCount: 1 });
+    await a.text('10 mm right'); await a.tap('Down 0.5 mm'); await a.text('-0.5 mm up'); await a.picture('align');
+    await a.tap('Save'); await a.text('Last shot');
+    const s = (await state()).settings; assert.ok(Math.abs(s.X_OFFSET - 8.5) < 0.06 && s.Y_OFFSET === -0.5, JSON.stringify(s));
+    await target.ask('act {"do":"set","X_OFFSET":0,"Y_OFFSET":0}');
+  });
+  await step('taking turns', async () => {
+    await a.tap('Jan "Piet" <b>é😀: 0 points'); await a.text('Hang up the card of Jan "Piet" <b>é😀'); await a.text('Stopped: shots are ignored');
+    await b.text('Gestopt'); await a.picture('switch'); assert.equal(await shot(0, 0), false);
+    await a.tap('Start'); await target.ask('act {"do":"magazine","size":2}');
+    await shot(3, 3); await shot(-9, 12); await b.text('Nu: Anna'); await b.picture('next');
+    await b.tap('Anna schiet'); await b.text('Hang de kaart van Anna op'); await b.tap('Verder met deze kaart'); await b.text('Klaar');
+  });
+  await step('new card and history', async () => {
+    await a.until(`document.querySelector('[data-key="who1"]').getAttribute('aria-pressed') === 'true'`);
+    await a.tap('New card'); await a.text('Which card is hanging?'); await a.picture('new-card'); await a.tap('Air rifle 10 m'); await a.tap('Save and start');
+    await a.text('No shots yet'); assert.equal((await state()).shooters[0].card.id, 'air-rifle-10m');
+    await a.tap('History'); await a.text('Anna'); await a.picture('history');
+    await a.run(`document.querySelector('.cards button').click()`); await a.text('Save to phone'); await a.picture('old-card'); await a.tap('Save to phone');
+    await a.until(`document.querySelector('dialog img')?.naturalWidth === 1080`);
+    const png = await a.run(`document.querySelector('dialog img').src`); writeFileSync(`${OUT}/saved-card.png`, Buffer.from(png.split(',')[1], 'base64'));
+    await a.tap('Close'); await a.tap('Back');
+  });
+  await step('microphone test counts nothing', async () => {
+    await b.tap('Instellingen'); await b.tap('Microfoons testen'); await b.tap('Microfoons testen'); await b.text('Knip met je vingers');
+    await sleep(500); await target.ask('shot 0 0 0 0 2'); await b.until(`document.querySelectorAll('.mic.on').length === 1`); await b.picture('mics');
+    await b.tap('Terug'); await b.text('Schutters'); await sleep(200); assert.equal((await state()).mode, 'stopped'); await b.tap('Terug'); await b.tap('Start');
+  });
+  await step('dark, and asleep in between', async () => {
+    const c = await phone(375, 667, 'nl', true); await shot(10, 10); await shot(2, 4); await c.text('Laatste schot'); await c.picture('shoot'); await c.tap('Instellingen'); await c.picture('settings', true);
+  });
+  await step('connection lost and back', async () => {
+    target.stop(); await sleep(3800); await a.text('No connection'); await a.picture('lost');
+  });
+  problems.splice(0, problems.length, ...problems.filter((x) => !/ERR_CONNECTION|Failed to load|ERR_EMPTY|ERR_SOCKET/.test(x)));
+  assert.deepEqual(problems, []);
+  console.log('PAGE OK, pictures in tests/out/page');
+} catch (e) {
+  console.log('PAGE FAILED:', e.message, problems);
+  process.exitCode = 1;
+} finally {
+  chrome.kill();
+  target.stop();
+}
+setTimeout(() => process.exit(), 200);

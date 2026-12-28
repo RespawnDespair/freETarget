@@ -204,16 +204,17 @@ static void playback_task(void*)
   }
 }
 
-void playback_report(const Recording* r)
+void playback_report(const Recording* r, uint32_t shown_after_ms)
 {
+  unsigned long deaf = millis() - r->start_ms;          // everything saved; then comes 300 ms of quiet
   Serial.printf("SHOT %lu %d 0\r\n", (unsigned long)r->number, r->n);
   for (int i = 0; i != r->n; i++)
   {
     Serial.printf("%.2f:%X%s", r->changes[i].t_us, r->changes[i].state, ((i % 16) == 15) ? "\r\n" : " ");
   }
   MeasureStats s = measure_stats();
-  Serial.printf("\r\nEND\r\nSTAT gap_us=%lu late=%lu look_ns=%lu heap=%lu ready_ms=%lu restarts=%lu\r\n", (unsigned long)s.longest_gap_us,
-                (unsigned long)s.late, (unsigned long)s.longest_look_ns, (unsigned long)ESP.getFreeHeap(), (unsigned long)(millis() - r->start_ms),
+  Serial.printf("\r\nEND\r\nSTAT gap_us=%lu late=%lu look_ns=%lu heap=%lu shown_ms=%lu deaf_ms=%lu restarts=%lu\r\n", (unsigned long)s.longest_gap_us,
+                (unsigned long)s.late, (unsigned long)s.longest_look_ns, (unsigned long)ESP.getFreeHeap(), (unsigned long)shown_after_ms, deaf,
                 (unsigned long)app_restarts());
   xSemaphoreGive(reported);
 }

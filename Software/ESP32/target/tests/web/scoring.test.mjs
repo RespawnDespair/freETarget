@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { score, shiftCard, total } from '../../web/scoring.js';
+import { evaluate, score, shiftCard, total } from '../../web/scoring.js';
 
 const load = (id) => JSON.parse(readFileSync(new URL(`../../web/cards/${id}.json`, import.meta.url)));
 const rings = load('rings-12-140');
@@ -54,4 +54,19 @@ test('total', () => {
   ];
   assert.equal(total(rings, shots, 4.5), 21);
   assert.equal(total(rings, [], 4.5), 0);
+});
+
+test('evaluate: places, points and total of a card', () => {
+  const shots = [
+    { n: 1, x: 1.25, y: -0.4, outcome: 'hit', counted: true, removed: false },
+    { n: 2, x: 1.25, y: -0.4, outcome: 'uncertain', counted: false, removed: false },
+    { n: 3, x: 0, y: 0, outcome: 'none', counted: false, removed: false },
+    { n: 4, x: 0, y: 0, outcome: 'hit', counted: true, removed: true },
+  ];
+  const e = evaluate({ card: rings, margins: null, calibre: 4.5, dx: 13, dy: 0, shots });
+  assert.deepEqual(e.shots.map((s) => s.points), [9, 9, null, 10]);
+  assert.equal(e.shots[0].x, 14.25);
+  assert.equal(e.total, 9);
+  assert.equal(e.fired, 3);
+  assert.equal(shots[0].x, 1.25);
 });

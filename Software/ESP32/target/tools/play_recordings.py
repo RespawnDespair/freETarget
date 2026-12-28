@@ -237,13 +237,13 @@ def main():
                     break
                 elif line.startswith("STAT"):
                     stat = dict(kv.split("=") for kv in line.split()[1:])
-                    for k in ("ready_ms", "look_ns", "gap_us"):
+                    for k in ("shown_ms", "deaf_ms", "look_ns", "gap_us"):
                         longest[k] = max(longest.get(k, 0), int(stat[k]))
                     problems, error = compare(changes, measured, mapping) if measured else (["empty recording"], 0)
                     if int(stat["look_ns"]) > 1000:
                         problems.append(f"did not look for {stat['look_ns']} ns")
-                    if int(stat["ready_ms"]) > 1000:
-                        problems.append(f"took {stat['ready_ms']} ms")
+                    if int(stat["shown_ms"]) > 500:        # the page looks twice a second; together at most 1 s
+                        problems.append(f"on the page after {stat['shown_ms']} ms")
                     if measured:
                         problems += on_the_page(address, measured, mapping, on_card)
                     worst, done = max(worst, error), True

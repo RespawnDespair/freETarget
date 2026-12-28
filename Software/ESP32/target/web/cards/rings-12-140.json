@@ -12,6 +12,7 @@
       "x": 1.25,
       "y": -0.4,
       "black": 21.4,
+      "white": 4.4,
       "rings": [
         {"points": 1, "diameter": 105},
         {"points": 2, "diameter": 95.7},

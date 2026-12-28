@@ -188,6 +188,10 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
     {
       error = "unknown_card";
     }
+    else if ( (what == "new_card") && !d["shooter"].isNull() && (id("shooter") != session.active) )
+    {
+      error = "other_shooter";                // switched on another phone in the meantime
+    }
     else
     {
       e = (what == "new_card") ? session.new_card(card, now, store_.history_full(), finished)

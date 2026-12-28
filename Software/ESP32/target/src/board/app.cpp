@@ -76,6 +76,8 @@ static void count_restarts(Store& store)
   }
 }
 
+static uint32_t shown_ms;                     // when the page could see the last sound
+
 static void handle(const Recording* r, Store& store)
 {
   static Change* corners = (Change*)ps_malloc(MAX_CHANGES * sizeof(Change));
@@ -111,6 +113,7 @@ static void handle(const Recording* r, Store& store)
     }
     measure_tag(target->session.tag());       // a full magazine stops the target
   }
+  shown_ms = millis();
   if ( !message.empty() )
   {
     fet_link_send(message);
@@ -162,7 +165,7 @@ void app_run()
     {
       handle(r, store);
 #ifdef PLAYBACK
-      playback_report(r);                     // after saving, so ready_ms is the time until the page shows it
+      playback_report(r, shown_ms - r->start_ms);
 #endif
       measure_release();
     }

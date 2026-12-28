@@ -113,6 +113,16 @@ TEST(new_card_goes_to_history)
   CHECK(act(t, R"({"do":"history_delete","id":1})") == "unknown_card");
 }
 
+TEST(new_card_for_someone_who_is_no_longer_shooting)
+{
+  Folder f; Store st(f.path); Target t(st, CARDS, 1);
+  shoot(t);
+  act(t, R"({"do":"shooter_add","name":"Ben"})"), act(t, R"({"do":"switch","shooter":2})");
+  CHECK(act(t, R"({"do":"new_card","card":"other","shooter":1})") == "other_shooter");
+  CHECK(st.history(0, 9).empty() && t.session.mode == Mode::Stopped);
+  CHECK(act(t, R"({"do":"new_card","card":"other","shooter":2})") == "ok");
+}
+
 TEST(card_is_kept_when_history_cannot_be_written)
 {
   Folder f; Store st(f.path); Target t(st, CARDS, 1);
