@@ -17,6 +17,9 @@ SPREAD_US = 1100.0                            # langer kan één geluid niet ove
 # Zit één microfoon e mm fout, dan is de afwijking e/4: goed = tot 6 mm, matig = tot 16 mm,
 # een overgeslagen golf (30 mm of meer) wordt afgekeurd.
 GOOD_MM, FAIR_MM = 1.5, 4.0
+# Eén microfoon slaat soms al om op een zwak geluid vlak voor de inslag (gemeten 28 december
+# 2026: 60 tot 235 us te vroeg, bij 4 van 11 schoten). Een van zijn volgende pulsen is dan de echte.
+EARLY_US, EARLY_PULSES = 300.0, 4
 
 
 def speed(temp_c):
@@ -123,6 +126,28 @@ def verdict(x, y, res):
     return {"status": "bad", "reason": "de microfoons spreken elkaar tegen"}
 
 
+def repairs(p, c):
+    """Alle kloppende uitkomsten als precies één microfoon te vroeg afging en een latere puls van hem de echte is."""
+    first = {n: p[n][0] for n in NAMES}
+    out = []
+    for n in NAMES:
+        for t in p[n][1:EARLY_PULSES + 1]:
+            if t - first[n] > EARLY_US:
+                break
+            x, y, res = locate({**first, n: t}, c)
+            if res <= GOOD_MM and max(abs(x), abs(y)) <= WINDOW:
+                out.append({"early": n, "by_us": round(t - first[n], 1), "x": round(x, 1), "y": round(y, 1), "residual": round(res, 2)})
+    return sorted(out, key=lambda r: r["residual"])
+
+
+def repair(p, c):
+    """De enige kloppende reparatie, of None. Wijzen twee microfoons elk een andere plek aan, dan niet gokken."""
+    found = repairs(p, c)
+    if not found or any(math.dist((r["x"], r["y"]), (found[0]["x"], found[0]["y"])) > 5 for r in found[1:]):
+        return None
+    return found[0]
+
+
 def judge_first(changes, before, temp_c=5.0):
     """Zoals de minimalist: de eerste flank per microfoon is het schot, er wordt niet gekozen.
     Meldt met early_ms als er een geluid aan het hardste voorafging: dan staan de potmeters te gevoelig."""
@@ -139,7 +164,11 @@ def judge_first(changes, before, temp_c=5.0):
          "early_ms": round(early / 1000, 2) if early > SPREAD_US else None}
     if len(times) == 4:
         x, y, res = locate(times, speed(temp_c))
-        r.update(x=round(x, 1), y=round(y, 1), residual=round(res, 2), **verdict(x, y, res))
+        r.update(x=round(x, 1), y=round(y, 1), residual=round(res, 2), early=None, **verdict(x, y, res))
+        fix = repair(p, speed(temp_c)) if r["status"] == "bad" else None
+        if fix:
+            r.update(raw={k: r[k] for k in ("x", "y", "residual")}, status="fair",
+                     reason="één microfoon was te vroeg, dat is rechtgezet", **fix)
     else:
         r.update(status="noise" if len(r["heard"]) <= 1 else "bad",
                  reason="niet alle vier de microfoons hoorden het eerste geluid")

@@ -36,7 +36,7 @@ async function tick(){
  if(!on){$('num').textContent='!';$('word').textContent='Geen bord';$('pos').textContent='';$('why').textContent='USB: '+s.board}
  else if(s.check){document.body.className='';$('num').textContent=s.check.taps.length+'/3';$('word').textContent='Tik';$('pos').textContent=s.check.text;$('why').textContent='Tik drie keer op deze microfoon, van voren gezien'}
  else if(!q||q.card!==s.card){$('num').textContent=s.shots.length+1;$('word').textContent='Schiet maar';$('pos').textContent='';$('why').textContent='Wacht op schot '+(s.shots.length+1)}
- else{$('num').textContent=q.n;$('word').textContent=W[q.status];
+ else{$('num').textContent=q.n;$('word').textContent=q.early&&q.status==='fair'?'HERSTELD':W[q.status];
   $('pos').textContent=q.x===undefined?'mist '+(q.missing||'?'):[side(q.x,'rechts','links'),side(q.y,'hoog','laag')].filter(Boolean).join(', ')||'midden';
   $('why').textContent=q.reason+(q.residual===undefined?'':' (afwijking '+q.residual.toFixed(1)+' mm)')+(q.sounds.length>1?', '+q.sounds.length+' geluiden':'')}
  $('ready').textContent=!on?'Niet klaar':s.ready&&!s.speaking?'Klaar voor het volgende schot':'Even wachten';

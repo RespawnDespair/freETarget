@@ -1,6 +1,6 @@
 """python3 -m unittest test_shot_analysis"""
 import unittest
-from shot_analysis import MICS, NAMES, judge, judge_first, ranges, speed
+from shot_analysis import MICS, NAMES, judge, judge_first, ranges, repair, speed
 
 
 def recording(events, chatter=20):
@@ -72,6 +72,26 @@ class T(unittest.TestCase):
         r = judge_first(recording([(0, d)]), 0)
         self.assertEqual((r["status"], r["missing"]), ("bad", "W"))
         self.assertEqual(judge_first(recording([(0, {"S": 0})]), 0)["status"], "noise")
+
+    def test_one_microphone_too_early_is_repaired(self):
+        """Eén microfoon slaat al om op een zwak geluid vooraf; zijn latere puls is de echte."""
+        d = hit(-38, 36)
+        p = {n: [t, t + 105, t + 215] for n, t in d.items()}
+        p["N"] = [d["N"] - 215, d["N"] - 150, d["N"], d["N"] + 110]
+        fix = repair(p, speed(5))
+        self.assertEqual(fix["early"], "N")
+        self.assertAlmostEqual(fix["x"], -38, delta=0.3)
+        self.assertAlmostEqual(fix["y"], 36, delta=0.3)
+
+    def test_nothing_to_repair_with(self):
+        self.assertIsNone(repair({n: [t] for n, t in hit(0, 0, N=-60).items()}, speed(5)))
+
+    def test_repair_shows_in_the_verdict(self):
+        d = hit(-38, 36)
+        early = {"N": d["N"] - 215}
+        r = judge_first(recording([(0, early, 1), (0, d, 20)]), 0)
+        self.assertEqual((r["status"], r["early"]), ("fair", "N"))
+        self.assertAlmostEqual(r["x"], -38, delta=0.3)
 
 
 if __name__ == "__main__":

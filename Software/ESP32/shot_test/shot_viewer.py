@@ -118,6 +118,8 @@ def handle(changes, before):
     where = ", ".join(w for w in (side(r.get("x", 0), "rechts", "links"), side(r.get("y", 0), "hoog", "laag")) if w)
     if r.get("early_ms"):
         word = "te gevoelig"
+    elif r.get("early") and r["status"] == "fair":
+        word = "hersteld"
     speech.put(f"Schot {r['n']}, {word}. " + ((where or "midden") if r["status"] != "bad" else ""))
     print(r["n"], r["status"], r.get("x"), r.get("y"), r.get("residual"), r["sounds"], flush=True)
 
