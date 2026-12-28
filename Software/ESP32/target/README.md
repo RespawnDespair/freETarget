@@ -1,0 +1,159 @@
+# Acoustic target on an ESP32-S3
+
+Shoot an air rifle at a paper card and see on your phone where you hit. Four cheap microphones hear the pellet go
+through the paper; an ESP32-S3 works out the place from the differences in time, makes its own WiFi and serves the
+page. No app, no internet, no laptop.
+
+| While shooting | New card | Finished card |
+|---|---|---|
+| ![Card with numbered dots, last shot and total](pictures/shoot.png) | ![Choosing a card](pictures/new-card.png) | ![An old card with its score](pictures/finished-card.png) |
+
+It is accurate to a few mm, not to tenths: good for practice, not for a competition.
+
+**Status, 28 December 2026.** The measuring method was proven with 33 real pellets, with a laptop doing the
+arithmetic. This firmware does the same arithmetic itself and was tested with the recordings of those shots. See
+[What is proven and what is not](#what-is-proven-and-what-is-not) before you build one.
+
+## Safety
+
+- Pellets come back. During our tests a flattened one did, from the steel of the pellet trap. Wear eye protection,
+  also as a spectator, and keep more distance than you think you need.
+- The page says something about the target, never about the range. "Stopped" does not make it safe to walk forward.
+- Unload before anyone changes a card.
+
+## Parts
+
+| | |
+|---|---|
+| 1 × ESP32-S3 DevKitC-1 **N16R8** | 16 MB flash and 8 MB PSRAM; the firmware is built for exactly this version |
+| 4 × KY-037 microphone module | the small board with a screw and a round capsule |
+| wires, a USB-C supply | a phone charger will do |
+| a frame, a card holder, a pellet trap | the microphones must sit in one plane, just behind the card |
+
+## Wiring
+
+| Microphone, seen from the front | `D0` to | `+` to | `G` to |
+|---|---|---|---|
+| top left (N) | GPIO 4 | 3V3 | GND |
+| top right (E) | GPIO 5 | 3V3 | GND |
+| bottom right (S) | GPIO 6 | 3V3 | GND |
+| bottom left (W) | GPIO 7 | 3V3 | GND |
+
+- **3.3 V, never 5 V:** `D0` goes straight into the ESP32. `A0` stays free; you need it for tuning.
+- **Wired like this table? Then set the corner order to `NESW`** (Settings, Frame). The firmware starts with `ENSW`,
+  because N and E are swapped in our own test frame.
+
+## Frame
+
+The microphones sit on the diagonals of a square opening, all at the same depth behind the card. Two layouts have a
+button on the settings page; for another one, fill in your own sizes.
+
+| | Test frame | Box |
+|---|---|---|
+| Microphone to the one opposite, centre of the capsules | 260 mm | 300 mm |
+| Card to microphones | 13 mm | 13 mm |
+| Opening | 130 mm, square | 140 mm, round |
+| Corner order | `ENSW` | `NESW` |
+
+Only the test frame has been shot at. Errors in these sizes become errors on the card, so measure your own frame.
+
+## Tuning the microphones
+
+This matters more than anything else. Too sensitive, and a microphone reacts to the bang of the rifle.
+
+1. Power the module with 3.3 V. Measure the voltage between `G` and `A0`, not `D0`, in silence.
+2. Turn the screw until the switching LED only just goes out. That is the turning point; ours were at 1.66 to 1.70 V.
+3. Turn further to about **2.0 V**. `D0` is now low in silence and goes high with a sound.
+   On that setting our microphones recorded every shot; one of the four was at 2.1 V.
+4. On the page: Settings, Test microphones. Snap your fingers near each corner. The right corner must light up.
+
+Further from the turning point is less sensitive. The page warns when a microphone keeps hearing something, or misses
+three shots in a row that the others heard.
+
+## Building the firmware
+
+With [arduino-cli](https://arduino.github.io/arduino-cli/) and version **4.0.0** of the ESP32 core by Espressif
+(`arduino-cli core install esp32:esp32@4.0.0`; add Espressif's board address first if it is not found):
+
+```sh
+./build.sh --upload
+```
+
+That is the way it was made and tested. The Arduino IDE should work too, but nobody has tried it: open `target.ino`,
+choose *ESP32S3 Dev Module*, flash size 16 MB, PSRAM *OPI PSRAM*, and leave `partitions.csv` in the folder.
+
+Use the USB socket marked `COM` or `UART`. If the upload does not start, hold `BOOT`, press `RST`, and let go.
+
+## First use
+
+1. Give the target power. Within a few seconds there is a WiFi network called `FET-TARGET`, without a password.
+2. Join it. Your phone may complain that there is no internet: stay connected.
+3. Open `http://192.168.10.9`. On some phones `http://target.local` works too.
+4. In Settings, choose the language, your frame, the temperature and the calibre, and add who is shooting.
+5. **Anyone in range can operate an open target.** Set a password in Settings if that bothers you.
+6. Hang up a card, press New card, choose the same card, and shoot.
+7. After five shots: are all dots off in the same direction? Use Align, and drag them onto the holes.
+
+Good to know:
+
+- **Wait until the shot is on the phone, and then one second more.** After each shot the target saves it and waits for
+  silence. It misses a shot fired in that time. That usually takes 0.8 s and at most took 1.7 s.
+- A dot with a question mark is uncertain and does not count until you tap it and say so.
+- "No position" means that the target heard a shot but does not trust the place. It never guesses.
+- Everything is kept on the target, not on the phone, and is meant to survive a power cut (tested with resets so far).
+- Several people taking turns each have their own card. Set the shots per turn, and the target says who is next.
+
+## Adding a card
+
+Two cards are included: 12 rings on 14 × 14 cm, and the official 10 m air rifle card. Adding one on the phone is not
+possible yet. Until then:
+
+1. Copy `web/cards/rings-12-140.json` and change it. All sizes in mm; `x` and `y` are the centre of the print, measured
+   from the centre of the paper, to the right and up. `black` is the diameter of the black area.
+2. Put its name, which is also its `id`, in `web/cards/index.json`.
+3. Run `python3 tools/build_web.py`, `tests/run.sh` (it checks the card) and `./build.sh --upload`.
+
+More than one target on a card works in the drawing and the score, but has not been shot at. Silhouettes do not work yet.
+
+## Existing freETarget programs
+
+The target understands the messages of freETarget over TCP port 1090 and over USB at 115200 baud: `?` for the settings,
+`{"X_OFFSET":-1.7}` to change one, `ECHO`, `VERSION`, and it sends every shot. No program has been tried with it yet.
+
+## Tests
+
+| | |
+|---|---|
+| `tests/run.sh` | everything that needs no board: a C++ compiler, Python 3 and Node |
+| `node tests/fake_target.mjs` | the page without a board, on `http://localhost:8080`; add shots with `/fake/shot?x=10&y=-5` |
+| `node tests/page_test.mjs` | walks through the page in Chrome |
+| `tests/test_api.py --host <address>` | talks to a real target; not while someone is shooting |
+| `tools/play_recordings.py`, `tools/reset_test.py` | plays recorded shots on the board, after `./build.sh --playback --upload` |
+
+The last two need pyserial, for example `uv run --with pyserial python tools/play_recordings.py`. A playback build
+listens to GPIO 10 to 13 instead of the microphones: put the ordinary firmware back before shooting.
+`--home` makes a build that joins your own network, with the name and password from `wifi_test.h`:
+
+```c
+#define TEST_WIFI_SSID     "name"
+#define TEST_WIFI_PASSWORD "password"
+```
+
+`shot_analysis.py` in `../shot_test` is the reference for the arithmetic; the C++ version must give the same answers.
+
+## What is proven and what is not
+
+| | |
+|---|---|
+| Measuring and arithmetic with a laptop | 33 pellets: every shot was heard. On three cards, 20 of 22 places within about 3 mm, recalculated afterwards with the correction that was designed on some of those same shots |
+| This firmware, with played recordings | 200 of 200 timed within 1 µs with four busy visitors on the page; all 56 recordings get the right outcome and place |
+| Keeping everything | 12 of 12 resets while saving lost nothing |
+| The page | in Chrome in two phone sizes; looked at and approved by Jelle |
+| **Not proven: shooting with this firmware** | no live pellet yet |
+| **Not proven: its own hotspot** | all tests so far used a home network |
+| **Not proven: pulling the plug, other apps, the box** | |
+| Known limit | a pellet through the plastic edge of the card holder was once reported as a good hit, 2 cm off |
+
+Design and reasons: [docs/superpowers/specs](../../../docs/superpowers/specs/2026-12-28-target-firmware-design.md).
+Based on [freETarget](https://github.com/ten-point-nine/freETarget) and the
+[minimalist version by Stoeckli](https://github.com/stoeckli/freETarget). ArduinoJson is by Benoit Blanchon (MIT).

@@ -64,6 +64,7 @@ main.shoot { padding-bottom: 104px; }
 .left, .right { display: grid; gap: var(--gap); align-content: start; min-width: 0; }
 .people { display: flex; gap: 8px; overflow-x: auto; padding: 3px; margin: -3px; }
 .people button { flex: 1 0 auto; gap: 10px; max-width: 70%; }
+.people h2 { font-size: 1.3rem; overflow-wrap: anywhere; min-width: 0; }
 .people span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .people .away:not([aria-pressed="true"]) { color: var(--soft); border-style: dashed; }
 .paper { position: relative; display: grid; justify-items: center; }

@@ -204,7 +204,7 @@ remembered per phone. The firmware sends codes, never sentences. A test fails if
 
 ### Shooters
 
-- A list of names, kept on the target. Add, rename or remove them on the page. With no names or one name, the row of shooters is hidden.
+- A list of names, kept on the target. Add, rename or remove them on the page. With one shooter only the name is shown (asked by Jelle after seeing the page); without a name, nothing.
 - **Each shooter has their own card**, with its own shots, score and history. The page shows the card of the active shooter and the totals of all.
 - **Switching** takes a tap on a name. The target goes to Stopped at once, because changing the paper makes noise, and the page says "Hang up Ben's card". Then:
   - Ben's card has no shots yet: one button, **Start**.
@@ -327,6 +327,8 @@ Behaviour is fixed in `design-box.md` of the housing project:
 
 - Pins: motor 10 to 13, light 16, feed button 17, screen 8 (SDA) and 9 (SCL). Avoid 0, 3, 19, 20, 35 to 37, 43 to 46 and 48.
 - White: ready. Green: shot registered, until the paper has moved. Red: starting, fault, or stopped on the page.
+- White only while the target really listens. After a shot it is deaf for 0.8 s (at most 1.7 s measured), so green lasts at least that long.
+  Open, to be decided by Jelle: the colour after a sound without a position. Proposal: red until it listens again.
 - Screen: WiFi name, address, ready or not, number of shots.
 - 10 mm of paper is 611 motor steps in about 1.2 s; coils off afterwards. Light limited to 1 A.
 - No change of light, screen or motor between the first edge of a shot and the end of its recording. The target is deaf while the motor runs.

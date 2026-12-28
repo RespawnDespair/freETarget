@@ -71,8 +71,8 @@ export function showShoot(app, main) {
     result = scoreOf(app, me);
     const several = s.shooters.length > 1, name = shooterLabel(me, t);
 
-    people.hidden = !several;
-    fill(people, several && s.shooters.map((x) => {
+    people.hidden = !several && !me.name;            // one shooter: only the name, there is nothing to switch
+    fill(people, !several ? h('h2', {}, me.name) : s.shooters.map((x) => {
       const label = shooterLabel(x, t), n = scoreOf(app, x).total;
       return h('button', { type: 'button', class: x.away ? 'away' : '', 'aria-pressed': String(x.id === s.active), 'data-key': `who${x.id}`, 'aria-label': t('points_of', { name: label, n }),
         onclick: () => app.act('switch', { shooter: x.id }) }, h('span', {}, label), h('strong', {}, n));

@@ -102,6 +102,8 @@ try {
   await step('settings: shooters, a refused value, the print', async () => {
     await a.tap('Settings'); await a.text('Shooters'); await a.picture('settings', true);
     await a.type('name1', 'Anna');
+    await b.until(`document.querySelector('.people')?.offsetParent && document.querySelector('.people').innerText.trim() === 'Anna'`, 'the name of a single shooter');
+    await b.picture('one-name');
     await a.run(`(() => { const i = document.querySelector('[data-key="new"]'); i.focus(); i.value = 'Jan "Piet" <b>é😀'; i.form.requestSubmit(); })()`);
     await a.until(`document.querySelector('[data-key="name2"]')?.value === 'Jan "Piet" <b>é😀'`);
     await a.type('SENSOR', '5'); await a.text('does not accept'); assert.equal(await a.run(`document.querySelector('[data-key="SENSOR"]').value`), '260');
