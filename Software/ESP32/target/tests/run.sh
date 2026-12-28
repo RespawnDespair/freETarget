@@ -1,28 +1,32 @@
 #!/bin/sh
-# Everything that can be tested without the board.
+# Everything that can be tested without the board. The parts run side by side; a failing part shows its output.
 cd "$(dirname "$0")" || exit 1
-mkdir -p out
+rm -rf out && mkdir -p out/obj
+CXX="clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I../src -isystem ../src/third_party"
+
+core() { $CXX -c "$1" -o "out/obj/$(basename "$1" .cpp).o"; }
+pids=""
+for f in ../src/core/*.cpp; do core "$f" & pids="$pids $!"; done
+for t in test_*.cpp; do $CXX -c "$t" -o "out/${t%.cpp}.o" & pids="$pids $!"; done
+for p in $pids; do wait "$p" || { echo "TESTS FAILED (compile)"; exit 1; }; done
+
+part() { name=$1; shift; "$@" > "out/$name.log" 2>&1; echo $? > "out/$name.status"; }
+cpp() { $CXX "out/$1.o" out/obj/*.o -o "out/$1" && "./out/$1"; }
+for t in test_*.cpp; do part "${t%.cpp}" cpp "${t%.cpp}" & done
+part expected python3 make_expected.py --check &
+part python python3 -m unittest -q test_play_recordings &
+[ -d web ] && part web node --test web/*.test.mjs &
+[ -f ../tools/build_web.py ] && part packed python3 ../tools/build_web.py --check &
+wait
+
 bad=0
-for t in test_*.cpp; do
-  name=${t%.cpp}
-  echo "== $name"
-  if clang++ -std=c++17 -O1 -g -fsanitize=address,undefined -Wall -Wextra -Werror -I../src -isystem ../src/third_party \
-      "$t" ../src/core/*.cpp -o "out/$name"; then
-    "./out/$name" || bad=1
+for s in out/*.status; do
+  name=$(basename "$s" .status)
+  if [ "$(cat "$s")" = 0 ]; then
+    echo "ok   $name ($(grep -c '^ok ' "out/$name.log") checks)"
   else
-    bad=1
+    bad=1; echo "FAIL $name"; cat "out/$name.log"
   fi
 done
-echo "== expected"
-python3 make_expected.py --check || bad=1
-echo "== python"
-python3 -m unittest -q test_play_recordings 2>&1 || bad=1
-if [ -d web ]; then
-  echo "== web"
-  node --test web/*.test.mjs || bad=1
-fi
-if [ -f ../tools/build_web.py ]; then
-  python3 ../tools/build_web.py --check || bad=1
-fi
 [ $bad = 0 ] && echo "ALL TESTS PASS" || echo "TESTS FAILED"
 exit $bad

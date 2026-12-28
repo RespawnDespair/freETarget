@@ -1,0 +1,34 @@
+// Keeps everything through a power cut. Ordinary file functions, so it is tested on a computer.
+// Every file ends with a checksum. A new version is written next to the old one and then takes its place.
+#pragma once
+#include "session.h"
+
+class Store
+{
+public:
+  explicit Store(std::string root, size_t max_history = 500, size_t max_recordings = 50);
+
+  bool save_session(const Session&);
+  bool load_session(Session&);
+  bool save_text(const char* name, const std::string&);
+  bool load_text(const char* name, std::string&);           // false: nothing usable, text unchanged
+
+  bool add_history(const std::string& json);
+  bool history_full() const { return history_.size() >= max_history_; }
+  std::vector<uint32_t> history(uint32_t before, size_t limit) const;     // newest first; before 0: from the newest
+  bool history_get(uint32_t id, std::string&);
+  bool history_delete(uint32_t id);
+
+  bool add_recording(const std::string&);
+  std::vector<uint32_t> recordings() const { return recordings_; }        // oldest first
+  bool recording_get(uint32_t id, std::string&);
+
+private:
+  std::string root_;
+  size_t max_history_, max_recordings_;
+  std::vector<uint32_t> history_, recordings_;              // rising
+  uint32_t next_history_ = 1;
+
+  std::vector<uint32_t> scan(const char* folder) const;
+  std::string path(const char* folder, uint32_t id) const;
+};

@@ -67,6 +67,8 @@ public:
   Error shooter_away(uint16_t id, bool away);
   Error shooter_remove(uint16_t id, bool history_full, std::optional<Card>& finished);
 
+  void restored() { begin(Mode::Ready); }     // after loading: ready, and a new turn
+
 private:
   uint8_t tag_ = 1;
   size_t  turn_from_ = 0;       // shots already on the card when this turn began
