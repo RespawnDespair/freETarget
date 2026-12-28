@@ -1,6 +1,6 @@
 # Target firmware: design
 
-Status: **draft, not yet approved by Jelle.**
+Status: **approved by Jelle** (28 December 2026), with one change made at approval: each shooter has their own card.
 
 Own firmware for an acoustic air-rifle target: an ESP32-S3 with four KY-037 microphones, its own
 WiFi hotspot and a phone page. The housing is a separate project (`e-target` in the workshop-designs
@@ -24,7 +24,7 @@ What Jelle asked for:
 
 - Choose the card you are shooting at, on the phone.
 - Start a new card, and look back at old ones with their date and score, on the phone.
-- Several shooters who take turns, typically one magazine each.
+- Several shooters who take turns, typically one magazine each. **The paper card is changed between turns.**
 - Change settings.
 - Tell the target to **stop measuring**, for example while hanging a card.
 - Support many cards eventually: 14 x 14, 17 x 17, cards with one target, cards with five targets, silhouettes.
@@ -105,9 +105,9 @@ test this without shooting: play stored recordings out on spare pins, feed those
 - No restart during those 200 playbacks, about half an hour, with WiFi on. `shot_test` restarted once by itself on 27 December ("Interrupt wdt
   timeout on CPU0"). The cause is unknown; a touched cable cannot be excluded. Jelle considers a test of many hours overkill.
 
-In normal use the target counts restarts it did not ask for, with their reason, and shows them on the microphone page. If it ever happens, it is back within 5 s with the same card.
-
 If this fails, stop and reconsider the measuring method before building on it.
+
+In normal use the target counts restarts it did not ask for, with their reason, and shows them on the microphone page. If it ever happens, it is back within 5 s with the same card.
 
 **Writing to flash** halts both cores for a moment, so the target only writes while it is not listening: in the quiet time after a shot, or in a
 short announced pause (at most 0.5 s) when someone changes something on the page. A sound during that pause is not recorded.
@@ -174,8 +174,8 @@ everything comes from the target.
 |  [ ● Anna ]  [ ○ Ben ]       |   who is shooting: tap to switch
 |        .-----------.         |
 |      /   .-----.     \       |
-|     |  /  (3)    \    |      |   card with numbered dots,
-|     | |  (1) o    | |        |   one colour per shooter,
+|     |  /  (3)    \    |      |   card of the active shooter,
+|     | |  (1) o    | |        |   numbered dots,
 |     |  \    (2)  /    |      |   last shot highlighted
 |      \   '-----'     /       |   pinch to zoom
 |        '-----------'         |
@@ -183,15 +183,15 @@ everything comes from the target.
 |  Last: 9                     |
 |  Anna  27  (3 shots)         |
 |  Ben   18  (2 shots)         |
-|  5  Anna   9                 |
-|  4  Ben    8   corrected     |
-|  ...                         |
+|  3   9                       |
+|  2   8   corrected           |
+|  1  10                       |
 | [ Stop ]      [ New card ]   |
 +------------------------------+
 ```
 
 - **Stop / Start**: one button. While stopped, the top of the page is red and says "Stopped: shots are ignored".
-- **New card**: asks which card (the current one is preselected), then saves the old card in the history and starts an empty one. A card without shots is not saved.
+- **New card**: for the active shooter. Asks which card (the current one is preselected), then saves the old card in the history and starts an empty one. A card without shots is not saved.
 - **A shot in the list** can be removed (for example a dry fire or a tap on the frame), with an undo.
   Numbers of the other shots do not change.
 - **Settings**: see below.
@@ -205,16 +205,19 @@ remembered per phone. The firmware sends codes, never sentences. A test fails if
 ### Shooters
 
 - A list of names, kept on the target. Add, rename or remove them on the page. With no names or one name, the row of shooters is hidden.
-- The highlighted shooter gets the next shots. Switching takes one tap and works on every connected phone.
-- **Everyone shoots at the same card**; each shooter has a colour, a total and a number of shots. Tapping a name in the totals shows only that shooter's dots.
-- Forgot to switch? Tap a shot in the list and choose who fired it.
-- **Magazine size**, off by default: after that many shots the page switches to the next shooter by itself. Shots without a position count, because
+- **Each shooter has their own card**, with its own shots, score and history. The page shows the card of the active shooter and the totals of all.
+- **Switching** takes a tap on a name. The target goes to Stopped at once, because changing the paper makes noise, and the page says "Hang up Ben's card". Then:
+  - Ben's card has no shots yet: one button, **Start**.
+  - It has shots: **Continue this card** or **New card**. Both start measuring.
+- This works on every connected phone.
+- Forgot to switch? Tap a shot in the list and choose who fired it. It moves to that shooter's card.
+- **Magazine size**, off by default: after that many shots the target stops by itself and proposes the next shooter. Shots without a position count, because
   they were fired; removed shots do not. Shooters can be left out of the turn without removing them.
 - Removing a name does not change old cards.
 
 ### History
 
-- Finished cards stay on the target and can be opened on every phone: date and time, card, shooters, number of shots, scores and the dots.
+- Finished cards stay on the target and can be opened on every phone: date and time, shooter, card, number of shots, score and the dots.
 - **Save to phone** turns a card into a picture with the same information, so it can also be seen away from the target. The browser's own storage is
   not used as the only copy, because phones may clear it.
 - Room for at least 500 cards. When it is full, the page asks to delete old ones; the target never does so by itself, and measuring continues.
@@ -301,7 +304,7 @@ is divided with room for two firmware versions, so updating over WiFi (stage 4) 
 
 1. All automatic tests pass: recordings, scoring at ring edges, totals per shooter, turns by magazine, card files, both languages.
 2. The timing proof passes with two phones connected.
-3. Without a laptop in the room: power on, join, choose the card, shoot 20 shots, stop, hang a new card, start, shoot again. Two shooters take turns, and the first card is in the history with the right date and scores.
+3. Without a laptop in the room: power on, join, choose the card, shoot 20 shots, stop, hang a new card, start, shoot again. Two shooters take turns with their own cards, and every finished card is in the history with the right shooter, date and score.
 4. For those shots, after aligning: at least 18 of 20 within 3 mm of the hole, none marked as a normal hit while more than 6 mm off. Use fresh cards, at most ten shots each.
 5. Pulling the plug halfway through a card loses no shot that was already on the page.
 6. The page works on an iPhone and an Android phone.
@@ -341,7 +344,7 @@ Read in `ten-point-nine/freETarget`, `Software/ESP32`, version of 19 December 20
 
 | Their solution | For us |
 |---|---|
-| Shot goes to the nearest target of a multi-target card | Used, stage 1 |
+| Shot goes to the nearest target of a multi-target card | Used, on the page, stage 1 |
 | Calibration shifts the centre of a group of shots onto the real holes | Used as Align, stage 1 |
 | Reports a microphone that is active right after arming | Used as Fault, stage 1 |
 | New visitors get all shots so far | Used on our page, stage 1 |
@@ -380,7 +383,7 @@ Jelle did not say these himself; they are listed so they can be corrected.
 - Removing a single shot from the list.
 - An uncertain hit does not count until someone taps it.
 - A short pause in listening (at most 0.5 s) when something is changed on the page.
-- Shooters share one card and are told apart by colour; no separate card per shooter.
-- Automatic switching after a magazine is available but off.
+- Switching shooter stops the target until Start, Continue or New card is pressed.
+- Stopping and proposing the next shooter after a magazine is available but off.
 - History on the target, with a picture for the phone.
 - English default, choice remembered per phone.
