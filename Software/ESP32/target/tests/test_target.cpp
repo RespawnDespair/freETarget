@@ -89,6 +89,99 @@ TEST(new_shooter_gets_the_card_that_is_in_use)
   CHECK(t.session.shooters[1].card.card_id == "other" && t.session.shooters[1].card.shots.empty());
 }
 
+TEST(weapons)
+{
+  Folder f; Store st(f.path); Target t(st, CARDS, 1);
+  JsonDocument d = state(t);
+  CHECK(d["weapons"].size() == 1 && d["weapons"][0]["calibre"] == 4.5 && d["shooters"][0]["weapon"] == d["weapons"][0]["id"]);
+  CHECK(act(t, R"({"do":"weapon_add","name":"HW 100 \"é\"","type":"pcp","calibre":5.5})") == "ok");
+  for (const char* bad : {R"({"do":"weapon_add","name":"","type":"pcp","calibre":5.5})", R"({"do":"weapon_add","name":"x","type":"cannon","calibre":5.5})",
+                          R"({"do":"weapon_add","name":"x","type":"pcp","calibre":3})", R"({"do":"weapon_add","name":"x","type":"pcp","calibre":"5"})", R"({"do":"weapon_add","name":"x","type":"pcp"})"})
+    CHECK(act(t, bad) == "bad_value");
+  d = state(t);
+  CHECK(d["weapons"].size() == 2 && d["weapons"][1]["name"] == "HW 100 \"é\"" && d["weapons"][1]["type"] == "pcp" && d["weapons"][1]["calibre"] == 5.5);
+  CHECK(act(t, R"({"do":"change_weapon","weapon":9})") == "unknown_weapon" && act(t, R"({"do":"change_weapon","weapon":2,"shooter":7})") == "other_shooter");
+  shoot(t);
+  CHECK(act(t, R"({"do":"change_weapon","weapon":2,"shooter":1})") == "ok" && t.session.shooters[0].weapon == 2 && t.session.shooters[0].card.shots.size() == 1);
+  CHECK(act(t, R"({"do":"weapon_remove","weapon":2})") == "weapon_in_use" && act(t, R"({"do":"weapon_edit","weapon":8,"name":"x","type":"co2","calibre":4.5})") == "unknown_weapon");
+  CHECK(act(t, R"({"do":"new_card","card":"other"})") == "ok" && t.session.shooters[0].weapon == 2);
+  CHECK(act(t, R"({"do":"weapon_edit","weapon":2,"name":"Other","type":"co2","calibre":4.5})") == "ok" && state(t)["weapons"][1]["type"] == "co2");
+  d = json(t.history(0, 9));                                            // the old card keeps what it was fired with
+  CHECK(d[0]["calibre"] == 5.5 && d[0]["weapon"]["name"] == "HW 100 \"é\"" && d[0]["weapon"]["type"] == "pcp");
+  CHECK(act(t, R"({"do":"weapon_remove","weapon":2})") == "ok" && t.session.shooters[0].weapon == 1 && act(t, R"({"do":"weapon_remove","weapon":1})") == "bad_value");
+  for (int i = 0; i != 25; i++) act(t, R"({"do":"weapon_add","name":"x","type":"other","calibre":6.35})");
+  CHECK(state(t)["weapons"].size() == 20);
+}
+
+TEST(old_calibre_becomes_the_first_weapon)
+{
+  Folder f;
+  {
+    Store st(f.path);
+    st.save_text("settings.json", R"({"CALIBRE":5.5,"SENSOR":300})");
+    st.save_text("session.json", R"({"active":5,"magazine":5,"next_id":6,"shooters":[{"id":5,"name":"Jelle","away":false,"card":{"id":"other","started":0,"shots":[]}}]})");
+    Target t(st, CARDS, 1);
+    t.load();
+    CHECK(t.session.weapons.size() == 1 && t.session.weapons[0].calibre == 5.5 && t.session.shooters[0].weapon == t.session.weapons[0].id && t.settings.sensor == 300);
+    CHECK(act(t, R"({"do":"set","TEMPERATURE":8})") == "ok");           // writes the settings without the old calibre
+  }
+  Store st(f.path); Target t(st, CARDS, 1);
+  t.load();
+  CHECK(t.session.weapons[0].calibre == 5.5 && t.session.shooters[0].name == "Jelle" && t.session.magazine == 5);
+}
+
+static const char* const TWO = R"({"do":"session","shooters":[{"id":2,"weapon":2,"card":"other"},{"id":1,"weapon":1,"card":"rings-12-140"}],"magazine":3,"temperature":8})";
+static void three_shooters(Target& t)
+{
+  act(t, R"({"do":"shooter_add","name":"Ben"})"), act(t, R"({"do":"shooter_add","name":"Kim"})"), act(t, R"({"do":"weapon_add","name":"HW","type":"pcp","calibre":5.5})");
+  shoot(t), act(t, R"({"do":"switch","shooter":3})"), act(t, R"({"do":"start"})"), shoot(t);
+}
+
+TEST(new_session)
+{
+  Folder f;
+  {
+    Store st(f.path); Target t(st, CARDS, 1);
+    three_shooters(t);
+    CHECK(act(t, TWO) == "ok");
+    JsonDocument d = state(t);
+    CHECK(d["mode"] == "stopped" && d["active"] == 2 && d["proposed"] == 0 && d["magazine"] == 3 && d["settings"]["TEMPERATURE"] == 8);
+    CHECK(d["shooters"].size() == 3 && d["shooters"][0]["away"] == false && d["shooters"][1]["away"] == false && d["shooters"][2]["away"] == true);
+    CHECK(d["shooters"][1]["weapon"] == 2 && d["shooters"][1]["card"]["id"] == "other" && d["shooters"][0]["weapon"] == 1);
+    CHECK(json(t.history(0, 9)).size() == 2);                           // also of the one who no longer takes part
+    act(t, R"({"do":"start"})"), shoot(t), shoot(t), shoot(t);
+    CHECK(state(t)["proposed"] == 1);
+  }
+  Store st(f.path); Target t(st, CARDS, 1);
+  t.load();
+  CHECK(t.session.shooters[1].weapon == 2 && t.session.shooters[2].away && t.session.weapons.size() == 2 && t.settings.temperature == 8);
+}
+
+TEST(new_session_is_all_or_nothing)
+{
+  Folder f; Store st(f.path, 1); Target t(st, CARDS, 1);
+  three_shooters(t);
+  std::string before = json(t.state())["shooters"].as<std::string>();
+  auto unchanged = [&] { JsonDocument d = state(t); return (d["shooters"].as<std::string>() == before) && (d["magazine"] == 0) && (d["settings"]["TEMPERATURE"] == 20) && (d["mode"] == "ready"); };
+  CHECK(act(t, TWO) == "history_full" && unchanged() && json(t.history(0, 9)).size() == 0);       // room for one, two are needed
+  for (auto& [request, error] : std::vector<std::pair<const char*, const char*>>{
+         {R"({"do":"session","shooters":[],"magazine":3,"temperature":8})", "bad_value"},
+         {R"({"do":"session","magazine":3,"temperature":8})", "bad_value"},
+         {R"({"do":"session","shooters":[{"id":9,"weapon":1,"card":"other"}],"magazine":3,"temperature":8})", "unknown_shooter"},
+         {R"({"do":"session","shooters":[{"id":1,"weapon":9,"card":"other"}],"magazine":3,"temperature":8})", "unknown_weapon"},
+         {R"({"do":"session","shooters":[{"id":1,"weapon":1,"card":"nope"}],"magazine":3,"temperature":8})", "unknown_card"},
+         {R"({"do":"session","shooters":[{"id":1,"weapon":1,"card":"other"},{"id":1,"weapon":1,"card":"other"}],"magazine":3,"temperature":8})", "bad_value"},
+         {R"({"do":"session","shooters":[{"id":1,"weapon":1,"card":"other"}],"magazine":-3,"temperature":8})", "bad_value"},
+         {R"({"do":"session","shooters":[{"id":1,"weapon":1,"card":"other"}],"magazine":3,"temperature":800})", "bad_value"}})
+    CHECK(act(t, request) == error && unchanged());
+
+  Folder g; Store big(g.path); Target u(big, CARDS, 1);
+  three_shooters(u);
+  before = json(u.state())["shooters"].as<std::string>();
+  fs::create_directories(g.path + "/cards/00000002/x");                 // the second card cannot be written
+  CHECK(act(u, TWO) == "storage" && json(u.state())["shooters"].as<std::string>() == before && json(u.history(0, 9)).size() == 0);
+}
+
 TEST(damaged_card_does_not_hide_older_ones)
 {
   Folder f; Store st(f.path); Target t(st, CARDS, 1);
@@ -103,7 +196,7 @@ TEST(password_stays_inside)
   CHECK(act(t, R"({"do":"set","WIFI_PWD":"verysecret"})") == "ok");
   CHECK(t.state().find("verysecret") == std::string::npos && state(t)["open"] == false);
   CHECK(t.take_network_change() && !t.take_network_change());
-  CHECK(act(t, R"({"do":"set","CALIBRE":5.5})") == "ok" && !t.take_network_change());
+  CHECK(act(t, R"({"do":"set","TEMPERATURE":5.5})") == "ok" && !t.take_network_change());
 }
 
 TEST(everything_survives_a_restart)

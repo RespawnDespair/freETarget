@@ -51,7 +51,7 @@ private:
   void set_time(int64_t epoch_ms, int64_t uptime_ms);
   bool save_session();
   bool save_settings();
-  const char* finish(const Session& before, const Shooter& owner, std::optional<Card>& finished, int64_t now);
+  const char* finish(Session& before, const std::vector<Shooter>& finished, int64_t now);
 };
 
 std::string recording_json(const Change*, size_t n, const std::string& mapping, int64_t at_ms);   // one line, raw pins

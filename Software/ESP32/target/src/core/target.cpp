@@ -47,7 +47,19 @@ void Target::load()
   {
     margins_ = text;
   }
-  store_.load_session(session);
+  bool loaded = store_.load_session(session);
+  JsonDocument old;                            // once the calibre was a setting: now it is the first weapon
+  bool calibre = store_.load_text("settings.json", text) && !deserializeJson(old, text) && old["CALIBRE"].is<double>();
+  if ( session.weapons.empty() || (!loaded && calibre) )
+  {
+    session.weapons = {Weapon()};
+    session.weapons[0].calibre = calibre ? std::round(old["CALIBRE"].as<double>() * 1000) / 1000 : 4.5;
+    for (Shooter& p : session.shooters)
+    {
+      p.weapon = session.weapons[0].id;
+    }
+    save_session();                           // before the settings are written again, without it
+  }
   for (Shooter& p : session.shooters)          // times counted from an earlier start mean nothing now
   {
     p.card.started_ms = std::max<int64_t>(p.card.started_ms, 0);
@@ -118,13 +130,12 @@ bool Target::save_settings()
   return ok;
 }
 
-// A finished card must be in the history before it disappears from the page.
-const char* Target::finish(const Session& before, const Shooter& owner, std::optional<Card>& finished, int64_t now)
+// Finished cards must all be in the history before they disappear from the page; otherwise everything stays as it was.
+const char* Target::finish(Session& before, const std::vector<Shooter>& finished, int64_t now)
 {
-  if ( finished )
+  size_t done = 0;
+  for (Shooter p : finished)
   {
-    Shooter p = owner;
-    p.card = std::move(*finished);
     p.card.started_ms = std::max<int64_t>(p.card.started_ms, 0);
     for (Shot& s : p.card.shots)
     {
@@ -135,14 +146,20 @@ const char* Target::finish(const Session& before, const Shooter& owner, std::opt
     std::string edges;
     serializeJson(margins[p.card.card_id], edges);
     const CardFile* file = card_file(p.card.card_id);
-    if ( !store_.add_history(history_json(p, file ? file->json : "null", edges, settings.calibre, settings.x_offset, settings.y_offset,
+    const Weapon* weapon = before.find_weapon(p.weapon);
+    if ( !store_.add_history(history_json(p, file ? file->json : "null", edges, weapon ? *weapon : Weapon(), settings.x_offset, settings.y_offset,
                                           std::max<int64_t>(now, 0))) )
     {
+      for (uint32_t id : store_.history(0, done))
+      {
+        store_.history_delete(id);
+      }
       uint32_t rev = session.rev;
       session = before;
       session.rev = rev + 1;
       return "storage";
     }
+    done++;
   }
   return save_session() ? nullptr : "storage";
 }
@@ -160,6 +177,12 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
   auto id = [&](const char* key) -> uint16_t { return d[key].is<uint16_t>() ? d[key].as<uint16_t>() : 0; };     // 0 is never used
   auto name = [&] { return d["name"].is<const char*>() ? d["name"].as<std::string>() : std::string(); };
   bool on = d["on"] | false, has_on = d["on"].is<bool>();
+  auto weapon = [&](Weapon& w) {
+    w.id = id("weapon");
+    w.name = name();
+    w.calibre = d["calibre"].is<double>() ? std::round(d["calibre"].as<double>() * 1000) / 1000 : 0;       // 0 is refused
+    return weapon_type(d["type"], w.type);
+  };
 
   if ( what == "start" )                          e = session.start();
   else if ( what == "stop" )                      e = session.stop();
@@ -182,11 +205,45 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
   {
     error = "unknown_card";
   }
-  else if ( ((what == "new_card") || (what == "change_card")) && !d["shooter"].isNull() && (id("shooter") != session.active) )
+  else if ( ((what == "new_card") || (what == "change_card") || (what == "change_weapon")) && !d["shooter"].isNull() && (id("shooter") != session.active) )
   {
     error = "other_shooter";                  // switched on another phone in the meantime
   }
   else if ( what == "change_card" )               e = session.change_card(d["card"] | "");
+  else if ( what == "change_weapon" )             e = session.change_weapon(id("weapon"));
+  else if ( what == "weapon_remove" )             e = session.weapon_remove(id("weapon"));
+  else if ( (what == "weapon_add") || (what == "weapon_edit") )
+  {
+    Weapon w;
+    e = !weapon(w) ? Error::BadValue : (what == "weapon_add") ? session.weapon_add(w) : session.weapon_edit(w);
+  }
+  else if ( what == "session" )
+  {
+    std::vector<Place> places;
+    for (JsonObject o : d["shooters"].as<JsonArray>())
+    {
+      places.push_back({o["id"] | (uint16_t)0, o["weapon"] | (uint16_t)0, o["card"] | ""});
+      error = card_file(places.back().card_id) ? error : "unknown_card";
+    }
+    Settings             fresh = settings;
+    std::string          temperature;
+    std::vector<Shooter> finished;
+    Session              before = session;
+    serializeJson(d["temperature"], temperature);
+    if ( !fresh.set("TEMPERATURE", temperature) )
+    {
+      e = Error::BadValue;
+    }
+    else if ( !error && ((e = session.begin_session(places, d["magazine"] | -1, now, store_.history_room(), finished)) == Error::None) )
+    {
+      error = finish(before, finished, now);
+      if ( !error )
+      {
+        settings = fresh;
+        error = save_settings() ? nullptr : "storage";
+      }
+    }
+  }
   else if ( (what == "new_card") || (what == "shooter_remove") )
   {
     Session             before = session;
@@ -197,7 +254,12 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
                              : session.shooter_remove(who, store_.history_full(), finished);
     if ( e == Error::None )
     {
-      error = finish(before, *before.find(who), finished, now);
+      std::vector<Shooter> cards;
+      if ( finished )
+      {
+        cards = {*before.find(who)};
+      }
+      error = finish(before, cards, now);
     }
   }
   else if ( what == "set" )
@@ -278,7 +340,7 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
   {
     error = text(e);
   }
-  const char* const saved_already[] = {"new_card", "shooter_remove", "set", "margins", "history_delete", "time", "start", "stop", "test"};
+  const char* const saved_already[] = {"new_card", "shooter_remove", "session", "set", "margins", "history_delete", "time", "start", "stop", "test"};
   if ( !error && std::none_of(std::begin(saved_already), std::end(saved_already), [&](const char* s) { return what == s; }) )
   {
     error = save_session() ? nullptr : "storage";
@@ -393,7 +455,7 @@ std::string Target::state() const
   d["version"] = FIRMWARE_VERSION;
   std::string out = print(d);                  // the long parts by hand: ArduinoJson drops a string above 64 KB without a word
   out.pop_back();
-  return out + ",\"margins\":" + margins_ + ",\"shooters\":" + shooters_json(session) + "}";
+  return out + ",\"margins\":" + margins_ + ",\"weapons\":" + weapons_json(session) + ",\"shooters\":" + shooters_json(session) + "}";
 }
 
 std::string Target::history(uint32_t before, size_t limit)

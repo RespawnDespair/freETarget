@@ -6,12 +6,14 @@
 static const char* const OUTCOMES[] = {"ignored", "hit", "corrected", "uncertain", "none"};
 static const char* const REASONS[] = {"ok", "missing_mic", "too_sensitive", "outside", "disagree"};
 static const char* const MODES[] = {"ready", "stopped", "testing"};
-static const char* const ERRORS[] = {"none", "unknown_shooter", "unknown_shot", "history_full", "bad_value", "card_full"};
+static const char* const ERRORS[] = {"none", "unknown_shooter", "unknown_shot", "history_full", "bad_value", "card_full", "unknown_weapon", "weapon_in_use"};
+static const char* const TYPES[] = {"break_barrel", "pcp", "co2", "pump", "other"};
 
 const char* text(Outcome o) { return OUTCOMES[(int)o]; }
 const char* text(Reason r)  { return REASONS[(int)r]; }
 const char* text(Mode m)    { return MODES[(int)m]; }
 const char* text(Error e)   { return ERRORS[(int)e]; }
+const char* text(WeaponType t) { return TYPES[(int)t]; }
 
 template <size_t N>
 static int index_of(const char* const (&names)[N], const char* name)
@@ -24,6 +26,16 @@ static int index_of(const char* const (&names)[N], const char* name)
     }
   }
   return -1;
+}
+
+bool weapon_type(const char* name, WeaponType& out)
+{
+  int i = index_of(TYPES, name);
+  if ( i >= 0 )
+  {
+    out = (WeaponType)i;
+  }
+  return i >= 0;
 }
 
 static double rounded(double v) { return std::round(v * 1000) / 1000; }
@@ -53,10 +65,23 @@ static void put_shooters(JsonArray out, const Session& s)
     o["id"] = p.id;
     o["name"] = p.name;
     o["away"] = p.away;
+    o["weapon"] = p.weapon;
     JsonObject c = o["card"].to<JsonObject>();
     c["id"] = p.card.card_id;
     c["started"] = p.card.started_ms;
     put_shots(c["shots"].to<JsonArray>(), p.card);
+  }
+}
+
+static void put_weapons(JsonArray out, const Session& s)
+{
+  for (const Weapon& w : s.weapons)
+  {
+    JsonObject o = out.add<JsonObject>();
+    o["id"] = w.id;
+    o["name"] = w.name;
+    o["type"] = text(w.type);
+    o["calibre"] = rounded(w.calibre);
   }
 }
 
@@ -76,6 +101,8 @@ std::string session_json(const Session& s)
   d["active"] = s.active;
   d["magazine"] = s.magazine;
   d["next_id"] = s.next_id;
+  d["next_weapon_id"] = s.next_weapon_id;
+  put_weapons(d["weapons"].to<JsonArray>(), s);
   put_shooters(d["shooters"].to<JsonArray>(), s);
   return print(d);
 }
@@ -84,6 +111,13 @@ std::string shooters_json(const Session& s)
 {
   JsonDocument d;
   put_shooters(d.to<JsonArray>(), s);
+  return print(d);
+}
+
+std::string weapons_json(const Session& s)
+{
+  JsonDocument d;
+  put_weapons(d.to<JsonArray>(), s);
   return print(d);
 }
 
@@ -99,9 +133,28 @@ bool session_parse(const std::string& json, Session& out)
   s.active = d["active"] | 0;
   s.magazine = d["magazine"] | 0;
   s.next_id = d["next_id"] | 0;
+  s.next_weapon_id = d["next_weapon_id"] | 2;
+  s.weapons.clear();
+  for (JsonObject o : d["weapons"].as<JsonArray>())
+  {
+    Weapon w;
+    w.id = o["id"] | (uint16_t)0;
+    w.name = o["name"] | "";
+    weapon_type(o["type"], w.type);
+    w.calibre = rounded(o["calibre"] | 4.5);
+    if ( (w.id == 0) || (w.id >= s.next_weapon_id) || s.find_weapon(w.id) )
+    {
+      return false;
+    }
+    s.weapons.push_back(w);
+  }
   for (JsonObject o : d["shooters"].as<JsonArray>())
   {
-    Shooter p{o["id"] | (uint16_t)0, o["name"] | "", o["away"] | false, {}};
+    Shooter p{o["id"] | (uint16_t)0, o["name"] | "", o["away"] | false, {}, o["weapon"] | (uint16_t)1};
+    if ( !s.find_weapon(p.weapon) && !s.weapons.empty() )
+    {
+      p.weapon = s.weapons[0].id;
+    }
     if ( (p.id == 0) || (p.id >= s.next_id) || s.find(p.id) )
     {
       return false;
@@ -129,7 +182,7 @@ bool session_parse(const std::string& json, Session& out)
   return true;
 }
 
-std::string history_json(const Shooter& p, const std::string& card_file, const std::string& margins, double calibre, double dx, double dy,
+std::string history_json(const Shooter& p, const std::string& card_file, const std::string& margins, const Weapon& weapon, double dx, double dy,
                          int64_t ended_ms)
 {
   JsonDocument d, card, edges;
@@ -142,7 +195,9 @@ std::string history_json(const Shooter& p, const std::string& card_file, const s
   {
     d["margins"] = edges;
   }
-  d["calibre"] = calibre;
+  d["calibre"] = rounded(weapon.calibre);
+  d["weapon"]["name"] = weapon.name;
+  d["weapon"]["type"] = text(weapon.type);
   d["dx"] = dx;
   d["dy"] = dy;
   d["started"] = p.card.started_ms;

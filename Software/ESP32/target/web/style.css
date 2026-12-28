@@ -66,13 +66,16 @@ main.shoot { padding-bottom: 104px; }
 .people button { flex: 1 0 auto; gap: 10px; max-width: 70%; }
 .people h2 { font-size: 1.3rem; overflow-wrap: anywhere; min-width: 0; }
 .people span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
-.people .away:not([aria-pressed="true"]) { color: var(--soft); border-style: dashed; }
 .paper { position: relative; display: grid; justify-items: center; }
 .card { display: block; width: min(100%, 48dvh); min-width: 240px; background: #fdfdfb; box-shadow: 0 0 0 1px rgb(0 0 0 / 0.12), 0 2px 8px rgb(0 0 0 / 0.14); user-select: none; -webkit-user-select: none; }
 .align .card, dialog .card { width: min(100%, 62dvh); }
 .align .card { cursor: move; }
-.cardname { justify-self: center; width: min(100%, 48dvh); min-width: 240px; min-height: 44px; margin-top: calc(-1 * var(--gap)); justify-content: space-between; gap: 12px; border-radius: 0 0 var(--radius) var(--radius); border-color: transparent; text-align: left; }
-.cardname .change { font-weight: 500; text-decoration: underline; text-underline-offset: 3px; }
+.pair { display: grid; grid-template-columns: minmax(0, 1fr); justify-items: start; align-content: center; gap: 0; min-width: 0; text-align: left; padding: 6px 12px; }
+.pair small { font-weight: 400; } .pair span { max-width: 100%; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.cardname { justify-self: center; width: min(100%, 48dvh); min-width: 240px; margin-top: calc(-1 * var(--gap)); display: grid; grid-template-columns: 1fr 1fr; gap: 1px; background: var(--line); border-radius: 0 0 var(--radius) var(--radius); overflow: hidden; }
+.cardname .pair { border: 0; border-radius: 0; min-height: 56px; } .cardname .pair:focus-visible { outline-offset: -3px; }
+.stack:empty { display: none; }
+.joins { display: grid; gap: 4px; } .joins + .joins { border-top: 1px solid var(--line); padding-top: 8px; } .joins strong { overflow-wrap: anywhere; min-width: 0; }
 .whole { position: absolute; right: 8px; top: 8px; }
 .score { display: flex; justify-content: space-between; align-items: end; gap: 16px; }
 .score p { display: grid; grid-template-columns: auto auto; column-gap: 8px; align-items: baseline; }

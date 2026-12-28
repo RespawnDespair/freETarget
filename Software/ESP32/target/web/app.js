@@ -3,11 +3,12 @@ import { button, fill, h, lang, setLang, t, toast } from './ui.js';
 import { showHistory } from './history.js';
 import { showMics } from './mics.js';
 import { showAlign, showSettings } from './settings.js';
+import { showSession } from './session.js';
 import { showShoot } from './shoot.js';
 
 const main = document.getElementById('main'), head = document.getElementById('head'), notice = document.getElementById('notice');
-const VIEWS = { shoot: showShoot, history: showHistory, settings: showSettings, mics: showMics, align: showAlign };
-const TITLES = { history: () => t('history'), settings: () => t('settings'), mics: () => t('microphones'), align: () => t('align') };
+const VIEWS = { shoot: showShoot, history: showHistory, settings: showSettings, session: showSession, mics: showMics, align: showAlign };
+const TITLES = { history: () => t('history'), settings: () => t('settings'), session: () => t('new_session'), mics: () => t('microphones'), align: () => t('align') };
 
 const app = {
   state: null, cards: new Map(), connected: true, name: '', view: null,

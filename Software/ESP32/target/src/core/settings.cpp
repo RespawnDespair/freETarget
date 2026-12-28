@@ -73,7 +73,6 @@ static bool apply(Settings& s, const std::string& key, JsonVariantConst v)
   if ( key == "TEMPERATURE" ) return number(v, -20, 50, s.temperature);
   if ( key == "X_OFFSET" )    return number(v, -50, 50, s.x_offset);
   if ( key == "Y_OFFSET" )    return number(v, -50, 50, s.y_offset);
-  if ( key == "CALIBRE" )     return number(v, 4, 10, s.calibre);
   if ( key == "SENSOR" )      return number(v, 100, 600, s.sensor);
   if ( key == "Z_OFFSET" )    return number(v, 0, 50, s.z_offset);
   if ( key == "OPENING" )     return number(v, 50, 400, s.opening);
@@ -123,7 +122,6 @@ std::string Settings::json(bool with_password) const
   d["X_OFFSET"] = x_offset;
   d["Y_OFFSET"] = y_offset;
   d["TEMPERATURE"] = temperature;
-  d["CALIBRE"] = calibre;
   d["LED_BRIGHT"] = led_bright;
   d["PAPER_TIME"] = paper_time;
   if ( with_password )

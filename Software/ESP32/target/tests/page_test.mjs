@@ -108,9 +108,9 @@ try {
     await a.run(`(() => { const i = document.querySelector('[data-key="new"]'); i.focus(); i.value = 'Jan "Piet" <b>é😀'; i.form.requestSubmit(); })()`);
     await a.until(`document.querySelector('[data-key="name2"]')?.value === 'Jan "Piet" <b>é😀'`);
     await a.tap('Target'); await a.picture('settings-target', true); await a.type('SENSOR', '5'); await a.text('does not accept'); assert.equal(await a.run(`document.querySelector('[data-key="SENSOR"]').value`), '260');
-    await a.tap('Measuring'); await a.picture('settings-measuring'); await a.type('X_OFFSET', '-1,5'); assert.equal((await state()).settings.X_OFFSET, -1.5);
-    await a.run(`document.querySelector('[data-key="CALIBRE"]').focus()`); await a.send('Input.insertText', { text: '5,4' }); await a.tap('Card types');      // typed, then straight to another tab
-    await a.until(`!!document.querySelector('[data-key="sideleft"]')`); await sleep(150); assert.equal((await state()).settings.CALIBRE, 5.4);
+    await a.type('X_OFFSET', '-1,5'); assert.equal((await state()).settings.X_OFFSET, -1.5);
+    await a.run(`document.querySelector('[data-key="Z_OFFSET"]').focus()`); await a.send('Input.insertText', { text: '12,5' }); await a.tap('Card types');      // typed, then straight to another tab
+    await a.until(`!!document.querySelector('[data-key="sideleft"]')`); await sleep(150); assert.equal((await state()).settings.Z_OFFSET, 12.5);
     assert.equal(await a.run(`document.querySelectorAll('section svg').length`), 2); await a.picture('settings-cards');
     for (const [side, mm] of [['left', '60'], ['right', '61'], ['top', '62'], ['bottom', '63']]) {        // from field to field with the keyboard
       await a.run(`document.querySelector('[data-key="side${side}"]').focus()`); await a.send('Input.insertText', { text: mm });
@@ -122,7 +122,7 @@ try {
     await a.run(`document.querySelector('[data-key="air-rifle-10m"]').click()`); await a.until(`document.querySelector('[data-key="sideleft"]').value === '40'`);
     await a.type('sidetop', '41'); assert.equal((await state()).margins['air-rifle-10m'].top, 41); assert.equal((await state()).margins['rings-12-140'].left, 72);
     await a.tap('Nederlands'); await a.text('Kaartsoorten'); await a.tap('English'); await a.text('Card types');
-    await b.tap('Instellingen'); for (const tab of ['Schutters', 'Meten', 'Kaartsoorten', 'Doel']) { await b.tap(tab); await b.picture(`settings-${tab}`); } await b.tap('Terug');
+    await b.tap('Instellingen'); for (const tab of ['Schutters', 'Wapens', 'Kaartsoorten', 'Doel']) { await b.tap(tab); await b.picture(`settings-${tab}`); } await b.tap('Terug');
   });
   await step('typed text stays when the keyboard closes or something else changes', async () => {
     const fill = async (key, text) => { await a.run(`document.querySelector('[data-key="${key}"]').focus()`); await a.send('Input.insertText', { text }); await a.run('document.activeElement.blur()'); await sleep(150); };
@@ -140,7 +140,7 @@ try {
   });
   await step('align: drag five dots', async () => {
     await shot(5, 5); await shot(8, -4); await shot(-6, 2);
-    await a.tap('Measuring'); await a.until(`[...document.querySelectorAll('button')].some((x) => x.innerText === 'Align with your card' && !x.disabled)`);
+    await a.tap('Target'); await a.until(`[...document.querySelectorAll('button')].some((x) => x.innerText === 'Align with your card' && !x.disabled)`);
     await a.tap('Align with your card'); await a.text('0 mm right');
     await a.run(`document.querySelector('.card').scrollIntoView({ block: 'center' })`);
     const r = await a.run(`(() => { const b = document.querySelector('.card').getBoundingClientRect(); return { x: b.x + b.width / 2, y: b.y + b.height / 2, mm: b.width / 140.5 }; })()`);
@@ -161,14 +161,22 @@ try {
     await a.until(`document.querySelector('[data-key="who1"]').getAttribute('aria-pressed') === 'true'`);
     const before = (await state()).shooters[0].card.shots.length;
     await a.picture('card-button');
-    await a.run(`document.querySelector('.cardname').click()`); await a.text('Your shots stay');
+    await a.run(`document.querySelector('[data-key="change_card"]').click()`); await a.text('Your shots stay');
     assert.equal(await a.run(`document.querySelectorAll('dialog svg').length`), 2);
     await a.picture('change-card');
     await a.run(`document.querySelector('dialog [data-key="air-rifle-10m"]').click()`);
-    await a.until(`document.querySelector('.cardname').innerText.includes('Air rifle 10 m') && !document.querySelector('dialog')`);
+    await a.until(`document.querySelector('[data-key="change_card"]').innerText.includes('Air rifle 10 m') && !document.querySelector('dialog')`);
     let s = await state(); assert.equal(s.shooters[0].card.id, 'air-rifle-10m'); assert.equal(s.shooters[0].card.shots.length, before);
-    await a.run(`document.querySelector('.cardname').click()`); await a.run(`document.querySelector('dialog [data-key="rings-12-140"]').click()`);
-    await a.until(`document.querySelector('.cardname').innerText.includes('12 rings')`);
+    await a.run(`document.querySelector('[data-key="change_card"]').click()`); await a.run(`document.querySelector('dialog [data-key="rings-12-140"]').click()`);
+    await a.until(`document.querySelector('[data-key="change_card"]').innerText.includes('12 rings')`);
+  });
+  await step('a weapon of your own', async () => {
+    const total = () => a.run(`Number(document.querySelector('.score p:last-child strong').innerText)`), before = await total();
+    await a.run(`document.querySelector('[data-key="change_weapon"]').click()`); await a.tap('Add a weapon'); await a.tap('Save'); await a.text('does not accept');
+    await a.type('weapon_name', 'HW 100 <b>'); await a.type('weapon_type', 'pcp'); await a.type('weapon_calibre', 'own'); await a.type('own_calibre', '9,5'); await a.picture('weapon'); await a.tap('Save');
+    await a.until(`document.querySelector('[data-key="change_weapon"]').innerText.includes('HW 100 <b>') && !document.querySelector('dialog')`);
+    const s = await state(), w = s.weapons[1]; assert.deepEqual([w.name, w.type, w.calibre, s.shooters[0].weapon, s.shooters[1].weapon], ['HW 100 <b>', 'pcp', 9.5, w.id, s.weapons[0].id]);
+    await a.until(`Number(document.querySelector('.score p:last-child strong').innerText) > ${before}`); await a.picture('own-weapon');      // a wider pellet touches more
   });
   await step('new card and history', async () => {
     await a.until(`document.querySelector('[data-key="who1"]').getAttribute('aria-pressed') === 'true'`);
@@ -185,6 +193,21 @@ try {
     await sleep(500); await target.ask('shot 0 0 0 0 2'); await b.until(`document.querySelectorAll('.mic.on').length === 1`); await b.picture('mics');
     await b.tap('Terug'); await b.text('Wifi van het doel'); await sleep(200); assert.equal((await state()).mode, 'stopped'); await b.tap('Terug'); await b.tap('Start');
   });
+  await step('new session', async () => {
+    await b.tap('Stop'); await b.tap('Nieuwe sessie'); await b.text('Wie schiet er?'); await b.picture('session', true);
+    await b.tap('Schutter toevoegen'); await b.type('shooter_name', 'Kim'); await b.tap('Opslaan'); await b.until(`!!document.querySelector('[data-key="joins3"]')?.checked`);
+    await b.run(`document.querySelector('[data-key="with3"]').click()`); await b.tap('HW 100 <b>'); await b.run(`document.querySelector('[data-key="at3"]').click()`);
+    await b.run(`document.querySelector('dialog [data-key="rings-12-140"]').click()`); await b.run(`document.querySelector('[data-key="joins2"]').click()`);
+    await b.run(`document.querySelector('[data-key="temperature"]').focus()`); await b.send('Input.insertText', { text: '7,5' });
+    await target.ask('act {"do":"set","X_OFFSET":1}'); await sleep(700);                            // something else changes in the meantime
+    await b.picture('session-3', true); await b.tap('Begin'); await b.text('Hang de kaart van Anna op'); await b.picture('session-begun');
+    const s = await state(); assert.deepEqual(s.shooters.map((x) => [x.away, x.card.shots.length]), [[false, 0], [true, 0], [false, 0]]);
+    assert.deepEqual([s.settings.TEMPERATURE, s.shooters[2].weapon, s.shooters[2].card.id, s.mode, s.active], [7.5, 2, 'rings-12-140', 'stopped', 1]);
+    assert.equal(await b.run(`document.querySelectorAll('.people button').length`), 2);
+    await b.tap('Kim: 0 punten'); await b.until(`document.querySelector('[data-key="change_weapon"]').innerText.includes('HW 100 <b>') && document.querySelector('[data-key="change_card"]').innerText.includes('12 ringen')`);
+    await b.tap('Anna: 0 punten'); await b.until(`document.querySelector('[data-key="change_card"]').innerText.includes('Luchtgeweer')`);
+    await target.ask('act {"do":"set","X_OFFSET":0}');
+  });
   await step('a full card says so', async () => {
     await target.ask('act {"do":"magazine","size":0}'); await target.ask('act {"do":"start"}');
     for (let i = 0; i < 101; i++) await shot(1, 1);
@@ -192,7 +215,7 @@ try {
     await b.tap('Nieuwe kaart'); await b.tap('Bewaren en starten'); await b.text('Nog geen schoten');
   });
   await step('dark, and asleep in between', async () => {
-    const c = await phone(320, 568, 'nl', true); await shot(10, 10); await shot(2, 4); await c.text('Laatste schot'); await c.picture('shoot'); await c.tap('Instellingen'); await c.picture('settings'); await c.tap('Kaartsoorten'); await c.picture('settings-cards');
+    const c = await phone(320, 568, 'nl', true); await shot(10, 10); await shot(2, 4); await c.text('Laatste schot'); await c.picture('shoot'); await c.tap('Instellingen'); await c.picture('settings'); await c.tap('Wapens'); await c.picture('settings-weapons'); await c.tap('Kaartsoorten'); await c.picture('settings-cards');
     assert.ok(await c.run(`(() => { const x = document.querySelector('.tabs'); return x.scrollWidth <= x.clientWidth; })()`), 'every tab in sight on a small phone');
   });
   await step('connection lost and back', async () => {

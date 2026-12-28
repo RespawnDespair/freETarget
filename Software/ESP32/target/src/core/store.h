@@ -15,6 +15,7 @@ public:
 
   bool add_history(const std::string& json);
   bool history_full() const { return history_.size() >= max_history_; }
+  size_t history_room() const { return history_full() ? 0 : max_history_ - history_.size(); }
   std::vector<uint32_t> history(uint32_t before, size_t limit) const;     // newest first; before 0: from the newest
   bool history_get(uint32_t id, std::string&);
   bool history_delete(uint32_t id);

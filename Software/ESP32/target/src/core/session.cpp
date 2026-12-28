@@ -42,6 +42,12 @@ Shooter* Session::find(uint16_t id)
   return s == shooters.end() ? nullptr : &*s;
 }
 
+Weapon* Session::find_weapon(uint16_t id)
+{
+  auto w = std::find_if(weapons.begin(), weapons.end(), [id](const Weapon& x) { return x.id == id; });
+  return w == weapons.end() ? nullptr : &*w;
+}
+
 void Session::begin(Mode m)
 {
   mode = ((m == Mode::Ready) && find(active)->card.full()) ? Mode::Stopped : m;
@@ -167,6 +173,128 @@ Error Session::change_card(const std::string& card_id)
   return Error::None;
 }
 
+Error Session::change_weapon(uint16_t weapon)
+{
+  if ( !find_weapon(weapon) )
+  {
+    return Error::UnknownWeapon;
+  }
+  find(active)->weapon = weapon;
+  rev++;
+  return Error::None;
+}
+
+Error Session::begin_session(const std::vector<Place>& places, int size, int64_t now_ms, size_t history_room, std::vector<Shooter>& finished)
+{
+  finished.clear();
+  if ( places.empty() || (size < 0) || (size > 100) )
+  {
+    return Error::BadValue;
+  }
+  for (size_t i = 0; i != places.size(); i++)
+  {
+    if ( !find(places[i].shooter) )
+    {
+      return Error::UnknownShooter;
+    }
+    if ( !find_weapon(places[i].weapon) )
+    {
+      return Error::UnknownWeapon;
+    }
+    for (size_t j = 0; j != i; j++)
+    {
+      if ( places[i].shooter == places[j].shooter )
+      {
+        return Error::BadValue;
+      }
+    }
+  }
+  if ( (size_t)std::count_if(shooters.begin(), shooters.end(), [](const Shooter& s) { return s.card.worth_saving(); }) > history_room )
+  {
+    return Error::HistoryFull;
+  }
+  for (Shooter& s : shooters)
+  {
+    if ( s.card.worth_saving() )
+    {
+      finished.push_back(s);
+    }
+    s.card = Card{s.card.card_id, now_ms, {}};
+    s.away = true;
+  }
+  for (const Place& p : places)
+  {
+    Shooter* s = find(p.shooter);
+    s->away = false;
+    s->weapon = p.weapon;
+    s->card.card_id = p.card_id;
+  }
+  active = places[0].shooter;
+  magazine = (uint16_t)size;
+  begin(Mode::Stopped);
+  return Error::None;
+}
+
+static bool good_weapon(const Weapon& w)
+{
+  return good_name(w.name) && (w.calibre >= 4) && (w.calibre <= 10);
+}
+
+Error Session::weapon_add(const Weapon& w)
+{
+  if ( !good_weapon(w) || (weapons.size() >= 20) )
+  {
+    return Error::BadValue;
+  }
+  weapons.push_back(w);
+  weapons.back().id = next_weapon_id++;
+  rev++;
+  return Error::None;
+}
+
+Error Session::weapon_edit(const Weapon& w)
+{
+  Weapon* old = find_weapon(w.id);
+  if ( !old )
+  {
+    return Error::UnknownWeapon;
+  }
+  if ( !good_weapon(w) )
+  {
+    return Error::BadValue;
+  }
+  *old = w;
+  rev++;
+  return Error::None;
+}
+
+Error Session::weapon_remove(uint16_t id)
+{
+  Weapon* w = find_weapon(id);
+  if ( !w )
+  {
+    return Error::UnknownWeapon;
+  }
+  if ( weapons.size() == 1 )
+  {
+    return Error::BadValue;
+  }
+  if ( std::any_of(shooters.begin(), shooters.end(), [id](const Shooter& s) { return (s.weapon == id) && !s.card.shots.empty(); }) )
+  {
+    return Error::WeaponInUse;                // another calibre would change the score
+  }
+  weapons.erase(weapons.begin() + (w - weapons.data()));
+  for (Shooter& s : shooters)
+  {
+    if ( s.weapon == id )
+    {
+      s.weapon = weapons[0].id;
+    }
+  }
+  rev++;
+  return Error::None;
+}
+
 Error Session::set_magazine(int size)
 {
   if ( (size < 0) || (size > 100) )
@@ -262,7 +390,7 @@ Error Session::shooter_add(const std::string& name)
   }
   Card card;
   card.card_id = find(active)->card.card_id;           // most likely the same kind of paper
-  shooters.push_back({next_id++, name, false, card});
+  shooters.push_back({next_id++, name, false, card, find(active)->weapon});
   rev++;
   return Error::None;
 }

@@ -8,7 +8,7 @@
 struct Settings
 {
   std::string name_text = "TARGET", wifi_pwd, mic_order = "ENSW";
-  double temperature = 20, x_offset = 0, y_offset = 0, calibre = 4.5;
+  double temperature = 20, x_offset = 0, y_offset = 0;
   double sensor = 260, z_offset = 13, opening = 130;        // the test frame
   bool   round = false;
   int    led_bright = 50, paper_time = 0;                   // for apps; used from stage 3 on

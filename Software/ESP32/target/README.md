@@ -89,11 +89,11 @@ Use the USB socket marked `COM` or `UART`. If the upload does not start, hold `B
 1. Give the target power. Within a few seconds there is a WiFi network called `FET-TARGET`, without a password.
 2. Join it. Your phone may complain that there is no internet: stay connected.
 3. Open `http://192.168.10.9`. On some phones `http://target.local` works too.
-4. In Settings, choose the language at the top. Then go through the tabs: who is shooting, the temperature and calibre,
-   where the print is on your paper, and once your frame.
+4. In Settings, choose the language at the top, and your frame (Target). Where the print is on your paper is under Card types.
 5. **Anyone in range can operate an open target.** Set a password in Settings, Target if that bothers you.
-6. Hang up a card, press New card, choose the same card, and shoot.
-7. After five shots: are all dots off in the same direction? Use Align, and drag them onto the holes.
+6. Press New session: who is shooting, each with a weapon and a card, and the temperature. Add your weapons there: the
+   calibre counts in the score. Press Begin, hang up the first card, press Start, and shoot.
+7. After five shots: are all dots off in the same direction? Use Align (Settings, Target), and drag them onto the holes.
 
 Good to know:
 
@@ -106,7 +106,9 @@ Good to know:
 - **The target is also deaf for a moment when someone opens History or saves something on another phone.** Do that between turns.
 - A card holds 100 shots. Then the target stops and asks for a new card. Press Stop when you leave it on without shooting:
   every loud noise counts as a shot without a position.
-- Several people taking turns each have their own card. Set the shots per turn, and the target says who is next.
+- Several people taking turns each have their own card and weapon; both change along when you switch. Set the shots per
+  turn in New session, and the target says who is next. Someone who comes later: Settings, Shooters.
+- The next time, New session is filled in as it was. Begin moves the open cards to the history.
 
 ## Adding a card
 

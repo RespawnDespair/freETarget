@@ -195,12 +195,12 @@ TEST(history_entry)
 {
   Session s = example();
   JsonDocument d;
-  std::string text = history_json(s.shooters[0], "{\"id\":\"rings-12-140\"}", "{\"left\":71.5}", 4.5, 0.25, -1, 1798460001000);
+  std::string text = history_json(s.shooters[0], "{\"id\":\"rings-12-140\"}", "{\"left\":71.5}", {2, "HW", WeaponType::Pcp, 4.5}, 0.25, -1, 1798460001000);
   CHECK(!deserializeJson(d, text));
   CHECK(d["shooter"] == NAME && d["card"]["id"] == "rings-12-140" && d["margins"]["left"] == 71.5);
-  CHECK(d["calibre"] == 4.5 && d["dx"] == 0.25 && d["dy"] == -1 && d["ended"].as<int64_t>() == 1798460001000);
+  CHECK(d["weapon"]["name"] == "HW" && d["weapon"]["type"] == "pcp" && d["calibre"] == 4.5 && d["dx"] == 0.25 && d["dy"] == -1 && d["ended"].as<int64_t>() == 1798460001000);
   CHECK(d["shots"].size() == 2 && d["shots"][0]["removed"] == true && d["shots"][1]["outcome"] == "uncertain");
-  CHECK(!deserializeJson(d, history_json(s.shooters[0], "broken", "", 4.5, 0, 0, 1)) && d["card"].isNull() && d["margins"].isNull());
+  CHECK(!deserializeJson(d, history_json(s.shooters[0], "broken", "", {}, 0, 0, 1)) && d["card"].isNull() && d["margins"].isNull());
 }
 
 RUN_TESTS()

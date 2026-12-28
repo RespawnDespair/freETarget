@@ -36,6 +36,32 @@ export function fill(place, ...nodes) {
   if (key) [...place.querySelectorAll('[data-key]')].find((e) => e.dataset.key === key)?.focus({ preventScroll: true });
 }
 
+export const parse = (text) => (text.trim() === '' ? NaN : Number(text.trim().replace(',', '.')));
+export const field = (label, input, note) => h('label', { class: 'field' }, h('span', {}, label), input, note && h('small', {}, note));
+// What it is in small letters, what it is now in large ones.
+export const pairButton = (label, value, onclick, more = {}) => h('button', { type: 'button', class: 'pair', onclick, ...more }, h('small', {}, label), h('span', {}, value));
+
+// Redraws a page with fields, but never takes a field or a button away from under someone's fingers: then it waits.
+export function gently(main, draw) {
+  let behind = false, pressed = false;
+  function update(force) {
+    const typing = main.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox])');
+    behind = (typing || pressed) && force !== true;
+    if (!behind) draw();
+  }
+  const catchUp = () => setTimeout(() => behind && update(), 100);        // after the click that may follow
+  const press = () => { pressed = true; }, release = () => { pressed = false; catchUp(); };
+  main.addEventListener('focusout', catchUp);
+  main.addEventListener('pointerdown', press);
+  for (const e of ['pointerup', 'pointercancel']) addEventListener(e, release);
+  return { update, leave() {
+    behind = false;
+    main.removeEventListener('focusout', catchUp);
+    main.removeEventListener('pointerdown', press);
+    for (const e of ['pointerup', 'pointercancel']) removeEventListener(e, release);
+  } };
+}
+
 let toastTimer = 0;
 export function toast(text, action) {
   const place = document.getElementById('toast');

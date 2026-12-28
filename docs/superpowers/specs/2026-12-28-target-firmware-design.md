@@ -205,6 +205,23 @@ everything comes from the target.
 **Language:** all texts live in one file, with English and Dutch side by side. English is the default; the choice is
 remembered per phone. The firmware sends codes, never sentences. A test fails if a text is missing in either language.
 
+### Weapons and sessions
+
+Asked by Jelle after using the page: the calibre belongs to the weapon, and every shooter has their own.
+
+- **Weapon:** a name, a calibre (4.5, 5.5, 6.35 or another, 4 to 10 mm) and a type (break barrel, PCP, CO2, pump, other). One shared list, at most 20.
+  The calibre counts in the score; the type is information only.
+- Each shooter's open card has a weapon. Switching shooters switches the weapon and the card type along. Under the card stand both, each a button to change it at once.
+- A finished card keeps a copy of its weapon, so changing or removing a weapon never changes an old score. A weapon with shots on an open card cannot be removed; the last one neither.
+- **New session** is one screen: who takes part, each with a weapon and a card type, the shots per turn and the temperature. All is filled in as it was last time.
+  Shooters and weapons can be added there. Begin moves every open card with shots to the history, gives everyone an empty card, and stops at
+  "Hang up the card of ..." for the first shooter, because hanging up paper makes noise.
+- Begin is all or nothing: when one card cannot be saved, nothing changes.
+- Only those who take part stand above the card. Someone who comes later is ticked in Settings, Shooters, without ending the session.
+- The button New session is offered when the target is stopped, when nobody has fired yet, and when the last shot is more than three hours old.
+- Not chosen: only a weapon per shooter in Settings. Every shooting day would then start with a walk along the tabs.
+- Targets from before this change: the old calibre setting becomes the first weapon, used by everyone.
+
 ### Shooters
 
 - A list of names, kept on the target. Add, rename or remove them on the page. With one shooter only the name is shown (asked by Jelle after seeing the page); without a name, nothing.
@@ -253,7 +270,7 @@ targets; stage 1 only draws and scores rings.
 - Sizes in mm, positions from the centre of the card. `black` is the diameter of the black area.
 - A shot belongs to the nearest target (as in the official firmware) but keeps its true place on the card.
 - **Scoring:** a hit counts for the highest ring its edge touches: distance to the centre minus half the calibre
-  is at most the radius of the ring. The calibre is a setting, 4.5 mm by default.
+  is at most the radius of the ring. The calibre is that of the weapon (see below).
 - **Whole points only.** With a few mm of error, decimals would promise what is not measured. Near a line a shot can be one point off; the settings page says so.
 - **The first card is the one Jelle shoots at**, shown above. Rings 1, 10 (the edge of the black), 11 and 12 were measured by Jelle; 2 to 9 are calculated, since a photo shows
   that rings 1 to 10 are evenly spaced. An official 10 m air-rifle card (ring 1 45.5 mm, 2.5 mm between rings, black 30.5 mm) is included as the second one.
@@ -268,11 +285,10 @@ targets; stage 1 only draws and scores rings.
 | Hotspot password; empty means open | `WIFI_PWD` | empty |
 | Temperature in degrees C | `TEMPERATURE` | 20 |
 | Correction right / up in mm | `X_OFFSET`, `Y_OFFSET` | 0 |
-| Pellet calibre in mm | own | 4.5 |
 | *Frame:* microphone distance, depth, opening, corner order | `SENSOR`, `Z_OFFSET`, own, `MIC_ORDER` | test frame |
 
-Four tabs (asked by Jelle), ordered by how often you need them: **Shooters** (every time), **Measuring** (temperature, calibre, align),
-**Card types** (every card with a picture, and where its print is on the paper), **Target** (once: microphones, frame, WiFi). The language is a button at the top.
+Four tabs (asked by Jelle): **Shooters**, **Weapons**, **Card types** (every card with a picture, and where its print is on the paper) and
+**Target** (once: microphones, align, frame, WiFi). The language is a button at the top. Temperature and shots per turn belong to the session.
 The frame has a button for "test frame" and one for "box".
 
 **Aligning.** The test frame showed a constant shift of about 1.7 mm to the right. The off-centre print explains 1.25 mm of it. To remove what is left: shoot at least five

@@ -58,7 +58,7 @@ def main():
     if any(s["card"]["shots"] for s in before["shooters"]):
         sys.exit("there are shots on an open card: finish it first")
     history = [c["id"] for c in json.loads(t.ask("GET", "/api/history")[1])]
-    wanted = {k: before["settings"][k] for k in ("X_OFFSET", "SENSOR", "CALIBRE")}
+    wanted = {k: before["settings"][k] for k in ("X_OFFSET", "SENSOR", "TEMPERATURE")}
 
     def state():
         s = t.state()
@@ -94,11 +94,28 @@ def main():
         assert t.act("switch", shooter=before["active"]) == "ok" and t.act("shooter_remove", shooter=new["id"]) == "ok"
         assert len(t.state()["shooters"]) == len(before["shooters"])
 
+    def weapons():
+        assert t.act("weapon_add", name="Test", type="pcp", calibre=6.35) == "ok"
+        new = t.state()["weapons"][-1]
+        assert (new["name"], new["type"], new["calibre"]) == ("Test", "pcp", 6.35), new
+        me = next(x for x in before["shooters"] if x["id"] == before["active"])
+        assert t.act("change_weapon", weapon=new["id"]) == "ok" and t.act("change_weapon", weapon=me["weapon"]) == "ok"
+        assert t.act("weapon_remove", weapon=new["id"]) == "ok" and t.state()["weapons"] == before["weapons"]
+
+    def session():
+        wanted = [{"id": x["id"], "weapon": x["weapon"], "card": x["card"]["id"]} for x in before["shooters"] if not x["away"]]
+        assert t.act("session", shooters=[], magazine=0, temperature=8) == "bad_value"
+        if wanted:
+            assert t.act("session", shooters=wanted, magazine=before["magazine"], temperature=before["settings"]["TEMPERATURE"]) == "ok"
+            s = t.state()
+            assert s["mode"] == "stopped" and s["active"] == wanted[0]["id"] and [x["away"] for x in s["shooters"]] == [x["away"] for x in before["shooters"]], s
+            assert [c["id"] for c in json.loads(t.ask("GET", "/api/history")[1])] == history
+
     def settings():
-        assert t.act("set", X_OFFSET=-1.7, CALIBRE=5.5) == "ok"
+        assert t.act("set", X_OFFSET=-1.7, TEMPERATURE=5.5) == "ok"
         assert t.act("set", X_OFFSET=3, SENSOR=0) == "bad_value"
         s = t.state()["settings"]
-        assert (s["X_OFFSET"], s["CALIBRE"], s["SENSOR"]) == (-1.7, 5.5, wanted["SENSOR"]), s
+        assert (s["X_OFFSET"], s["TEMPERATURE"], s["SENSOR"]) == (-1.7, 5.5, wanted["SENSOR"]), s
 
     def mics():
         m = json.loads(t.ask("GET", "/api/mics")[1])
@@ -141,7 +158,7 @@ def main():
         assert t.state()["settings"]["X_OFFSET"] == 2.5
 
     try:
-        for f in (state, files, buttons, shooters, settings, mics, many, too_long, app):
+        for f in (state, files, buttons, shooters, weapons, session, settings, mics, many, too_long, app):
             check(f.__name__, f, bad)
     finally:
         t.act("set", **wanted)

@@ -6,7 +6,7 @@ TEST(defaults)
   Settings s;
   Frame f = s.frame();
   CHECK(f.sensor_mm == 260 && f.z_mm == 13 && f.opening_mm == 130 && !f.round);
-  CHECK(s.mic_order == "ENSW" && s.calibre == 4.5 && s.wifi_pwd.empty());
+  CHECK(s.mic_order == "ENSW" && s.wifi_pwd.empty());
 }
 
 TEST(ranges)
@@ -14,7 +14,6 @@ TEST(ranges)
   struct { const char* key; const char* good; const char* bad; } cases[] = {
     {"TEMPERATURE", "-20", "-21"}, {"TEMPERATURE", "50", "51"},
     {"X_OFFSET", "-50", "-50.1"}, {"Y_OFFSET", "50", "1e9"},
-    {"CALIBRE", "4", "3.9"}, {"CALIBRE", "10", "10.1"},
     {"SENSOR", "300", "0"}, {"SENSOR", "600", "601"},
     {"Z_OFFSET", "0", "-1"}, {"OPENING", "140", "49"},
     {"ROUND", "true", "3"}, {"LED_BRIGHT", "100", "101"}, {"PAPER_TIME", "0", "-1"},

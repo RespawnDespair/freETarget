@@ -1,22 +1,20 @@
 import { cardPicture, createCardView, shooterLabel } from './card_view.js';
 import { shiftCard } from './scoring.js';
 import { scoreOf } from './shoot.js';
-import { button, confirm, fill, h, number, t, toast } from './ui.js';
+import { button, confirm, field, fill, gently, h, number, parse, t, toast } from './ui.js';
+import { editWeapon, weaponButton, weaponOf } from './weapons.js';
 
 const TEST_FRAME = { SENSOR: 260, Z_OFFSET: 13, OPENING: 130, ROUND: false, MIC_ORDER: 'ENSW' };
 const BOX = { SENSOR: 300, Z_OFFSET: 13, OPENING: 140, ROUND: true, MIC_ORDER: 'NESW' };
 
-// Ordered by how often you need them: every time first, once and for all last.
-const TABS = { shooters: () => t('shooters'), measuring: () => t('shooting'), cards: () => t('card_types'), target: () => t('title') };
+const TABS = { shooters: () => t('shooters'), weapons: () => t('weapons'), cards: () => t('card_types'), target: () => t('title') };
 let tab = 'shooters';                          // stays the same when you come back from Align or the microphones
 
 const section = (title, ...content) => h('section', {}, title && h('h2', {}, title), ...content);
 const hint = (text) => h('p', { class: 'hint' }, text);
-const field = (label, input, note) => h('label', { class: 'field' }, h('span', {}, label), input, note && h('small', {}, note));
-const parse = (text) => (text.trim() === '' ? NaN : Number(text.trim().replace(',', '.')));
 
 export function showSettings(app, main) {
-  let card = null, behind = false, pressed = false;
+  let card = null;
   const drafts = {};                          // typed but not sent yet: survives a redraw
   const draft = (key, value = '') => ({ value: drafts[key] ?? value, 'data-key': key, oninput: (e) => { drafts[key] = e.target.value; } });
 
@@ -45,8 +43,7 @@ export function showSettings(app, main) {
       })),
       s.shooters.length > 1 && hint(t('tick_hint')),
       h('form', { class: 'row', onsubmit: async (e) => { e.preventDefault(); if (name.value.trim() && (await app.act('shooter_add', { name: name.value.trim() }))) { delete drafts.new; name.blur(); update(true); } } },
-        name, h('button', {}, t('add_shooter'))),
-      s.shooters.length > 1 && numberField(t('magazine_size'), s.magazine, (v) => app.act('magazine', { size: v }), t('magazine_hint'), 'magazine'));
+        name, h('button', {}, t('add_shooter'))));
   }
 
   function print(c) {
@@ -94,18 +91,16 @@ export function showSettings(app, main) {
       h('label', { class: 'check wide' }, h('input', { type: 'checkbox', checked: s.ROUND, 'data-key': 'round', onchange: (e) => app.act('set', { ROUND: e.target.checked }) }), t('round')), field(t('order'), order));
   }
 
-  function update(force) {
-    const typing = main.contains(document.activeElement) && document.activeElement.matches('input:not([type=checkbox])');
-    behind = (typing || pressed) && force !== true;       // do not take a field or a button away from under someone's fingers
-    if (behind) return;
+  function draw() {
     const s = app.state, me = s.shooters.find((x) => x.id === s.active), counted = me.card.shots.filter((x) => x.counted && !x.removed).length;
     const content = {
       shooters: () => [shooters()],
-      measuring: () => [section(null, setting('TEMPERATURE', t('temperature'), t('temperature_hint')), setting('CALIBRE', t('calibre'))),
-        section(t('align'), hint(t('align_hint')), counted < 5 && hint(t('align_needs', { n: counted })), button(t('align'), () => app.go('align'), { disabled: counted < 5 }),
-          h('div', { class: 'grid' }, setting('X_OFFSET', t('x_offset')), setting('Y_OFFSET', t('y_offset')))), hint(t('accuracy_hint'))],
+      weapons: () => [section(null, app.state.weapons.map((w) => weaponButton(w, () => editWeapon(app, w))), button(t('add_weapon'), () => editWeapon(app, null)))],
       cards: () => [cards()],
-      target: () => [section(t('microphones'), button(t('test_mics'), () => app.go('mics'))), frame(), wifi(), hint(t('version', { v: s.version }))],
+      target: () => [section(t('microphones'), button(t('test_mics'), () => app.go('mics'))),
+        section(t('align'), hint(t('align_hint')), counted < 5 && hint(t('align_needs', { n: counted })), button(t('align'), () => app.go('align'), { disabled: counted < 5 }),
+          h('div', { class: 'grid' }, setting('X_OFFSET', t('x_offset')), setting('Y_OFFSET', t('y_offset'))), hint(t('accuracy_hint'))),
+        frame(), wifi(), hint(t('version', { v: s.version }))],
     };
     card ??= me.card.id;
     if (!app.cards.has(card)) card = app.cards.keys().next().value;
@@ -113,17 +108,8 @@ export function showSettings(app, main) {
       h('nav', { class: 'tabs', 'aria-label': t('settings') }, Object.entries(TABS).map(([id, label]) => button(label(), () => { tab = id; show(); scrollTo(0, 0); }, { 'aria-current': id === tab && 'page', 'data-key': 'tab' + id }))),
       content[tab]());
   }
-  const catchUp = () => setTimeout(() => behind && app.state && update(), 100);        // after the click that may follow
-  const press = () => { pressed = true; }, release = () => { pressed = false; catchUp(); };
-  main.addEventListener('focusout', catchUp);
-  main.addEventListener('pointerdown', press);
-  for (const e of ['pointerup', 'pointercancel']) addEventListener(e, release);
-  return { update, leave() {
-    behind = false;
-    main.removeEventListener('focusout', catchUp);
-    main.removeEventListener('pointerdown', press);
-    for (const e of ['pointerup', 'pointercancel']) removeEventListener(e, release);
-  } };
+  const { update, leave } = gently(main, draw);
+  return { update, leave };
 }
 
 // Drag all dots together onto the holes of the paper card.
@@ -142,7 +128,7 @@ export function showAlign(app, main) {
   function update() {
     const s = app.state, r = scoreOf(app, s.shooters.find((x) => x.id === s.active));
     const shots = r.shots.filter((x) => x.counted && !x.removed).map((x) => ({ ...x, x: x.x + dx, y: x.y + dy }));
-    view.show(r.card, shots, s.settings.CALIBRE, t('card_picture', { n: shots.length }), 'align');
+    view.show(r.card, shots, weaponOf(s, s.shooters.find((x) => x.id === s.active)).calibre, t('card_picture', { n: shots.length }), 'align');
     shift.textContent = t('align_shift', { x: number(dx + 0), y: number(dy + 0) });
   }
   return { update };
