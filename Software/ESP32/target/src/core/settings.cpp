@@ -1,0 +1,136 @@
+#include "settings.h"
+#include "../third_party/ArduinoJson.h"
+#include <cctype>
+#include <cmath>
+
+static bool number(JsonVariantConst v, double low, double high, double& out)
+{
+  if ( !v.is<double>() || !std::isfinite(v.as<double>()) || (v.as<double>() < low) || (v.as<double>() > high) )
+  {
+    return false;
+  }
+  out = std::round(v.as<double>() * 1000) / 1000;       // the library reads short numbers as float
+  return true;
+}
+
+static bool whole(JsonVariantConst v, int low, int high, int& out)
+{
+  double d;
+  if ( !number(v, low, high, d) || (d != std::floor(d)) )
+  {
+    return false;
+  }
+  out = (int)d;
+  return true;
+}
+
+static bool good_name(const std::string& s)
+{
+  for (unsigned char c : s)
+  {
+    if ( !isalnum(c) && (c != '-') && (c != '_') )
+    {
+      return false;
+    }
+  }
+  return !s.empty() && (s.size() <= 20);
+}
+
+static bool good_order(const std::string& s)
+{
+  bool ok = s.size() == 4;
+  for (char c : {'N', 'E', 'S', 'W'})
+  {
+    ok = ok && (s.find(c) != std::string::npos);
+  }
+  return ok;
+}
+
+static bool good_password(const std::string& s)
+{
+  for (unsigned char c : s)
+  {
+    if ( (c < ' ') || (c > '~') )
+    {
+      return false;
+    }
+  }
+  return s.empty() || ((s.size() >= 8) && (s.size() <= 63));
+}
+
+static bool text(JsonVariantConst v, bool (*good)(const std::string&), std::string& out)
+{
+  if ( !v.is<const char*>() || !good(v.as<std::string>()) )
+  {
+    return false;
+  }
+  out = v.as<std::string>();
+  return true;
+}
+
+static bool apply(Settings& s, const std::string& key, JsonVariantConst v)
+{
+  if ( key == "TEMPERATURE" ) return number(v, -20, 50, s.temperature);
+  if ( key == "X_OFFSET" )    return number(v, -50, 50, s.x_offset);
+  if ( key == "Y_OFFSET" )    return number(v, -50, 50, s.y_offset);
+  if ( key == "CALIBRE" )     return number(v, 4, 10, s.calibre);
+  if ( key == "SENSOR" )      return number(v, 100, 600, s.sensor);
+  if ( key == "Z_OFFSET" )    return number(v, 0, 50, s.z_offset);
+  if ( key == "OPENING" )     return number(v, 50, 400, s.opening);
+  if ( key == "LED_BRIGHT" )  return whole(v, 0, 100, s.led_bright);
+  if ( key == "PAPER_TIME" )  return whole(v, 0, 10000, s.paper_time);
+  if ( key == "NAME_TEXT" )   return text(v, good_name, s.name_text);
+  if ( key == "WIFI_PWD" )    return text(v, good_password, s.wifi_pwd);
+  if ( key == "MIC_ORDER" )   return text(v, good_order, s.mic_order);
+  if ( (key == "ROUND") && v.is<bool>() )
+  {
+    s.round = v.as<bool>();
+    return true;
+  }
+  return false;
+}
+
+bool Settings::set(const std::string& key, const std::string& json_value)
+{
+  JsonDocument d;
+  return !deserializeJson(d, json_value) && apply(*this, key, d.as<JsonVariantConst>());
+}
+
+bool Settings::parse(const std::string& json)
+{
+  JsonDocument d;
+  if ( deserializeJson(d, json) || !d.is<JsonObject>() )
+  {
+    return false;
+  }
+  for (JsonPair p : d.as<JsonObject>())
+  {
+    apply(*this, p.key().c_str(), p.value());
+  }
+  return true;
+}
+
+std::string Settings::json(bool with_password) const
+{
+  JsonDocument d;
+  d["NAME_ID"] = 0;
+  d["NAME_TEXT"] = name_text;
+  d["SENSOR"] = sensor;
+  d["Z_OFFSET"] = z_offset;
+  d["OPENING"] = opening;
+  d["ROUND"] = round;
+  d["MIC_ORDER"] = mic_order;
+  d["X_OFFSET"] = x_offset;
+  d["Y_OFFSET"] = y_offset;
+  d["TEMPERATURE"] = temperature;
+  d["CALIBRE"] = calibre;
+  d["LED_BRIGHT"] = led_bright;
+  d["PAPER_TIME"] = paper_time;
+  if ( with_password )
+  {
+    d["WIFI_PWD"] = wifi_pwd;
+  }
+  std::string out;
+  serializeJson(d, out);
+  return out;
+}
