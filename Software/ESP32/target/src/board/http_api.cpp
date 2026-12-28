@@ -199,20 +199,21 @@ static esp_err_t get_file(httpd_req_t* r)
 
 void http_begin()
 {
-  httpd_handle_t server = NULL;
-  httpd_config_t config = HTTPD_DEFAULT_CONFIG();
-  config.core_id = 0;
-  config.stack_size = 10240;
-  config.max_open_sockets = 9;
-  config.lru_purge_enable = true;
-  config.uri_match_fn = httpd_uri_match_wildcard;
-  ESP_ERROR_CHECK(httpd_start(&server, &config));
   const struct { const char* uri; httpd_method_t method; esp_err_t (*handler)(httpd_req_t*); } all[] = {
     {"/api/state", HTTP_GET, get_state},     {"/api/action", HTTP_POST, post_action},        {"/api/history", HTTP_GET, get_history},
     {"/api/mics", HTTP_GET, get_mics},       {"/api/recordings", HTTP_GET, get_recordings},  {"/api/cards", HTTP_GET, get_cards},
     {"/api/photo", HTTP_GET, get_photo},     {"/api/photo", HTTP_POST, post_photo},
       {"/*", HTTP_GET, get_file},
   };
+  httpd_handle_t server = NULL;
+  httpd_config_t config = HTTPD_DEFAULT_CONFIG();
+  config.core_id = 0;
+  config.stack_size = 10240;
+  config.max_open_sockets = 9;
+  config.max_uri_handlers = sizeof(all) / sizeof(all[0]);     // 8 by itself: one more and the board would not start
+  config.lru_purge_enable = true;
+  config.uri_match_fn = httpd_uri_match_wildcard;
+  ESP_ERROR_CHECK(httpd_start(&server, &config));
   for (const auto& a : all)
   {
     httpd_uri_t u = {};
