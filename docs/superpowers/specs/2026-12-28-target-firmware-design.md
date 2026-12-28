@@ -332,7 +332,7 @@ Behaviour is fixed in `design-box.md` of the housing project:
 
 - Pins: motor 10 to 13, light 16, feed button 17, screen 8 (SDA) and 9 (SCL). Avoid 0, 3, 19, 20, 35 to 37, 43 to 46 and 48.
 - White: ready. Green: shot registered, until the paper has moved. Red: starting, fault, or stopped on the page.
-- White only while the target really listens. After a shot it is deaf for 0.8 s (at most 1.7 s measured), so green lasts at least that long.
+- White only while the target really listens. After a shot it is deaf for 0.8 s (at most 1.9 s measured), so green lasts at least that long.
   Open, to be decided by Jelle: the colour after a sound without a position. Proposal: red until it listens again.
 - Screen: WiFi name, address, ready or not, number of shots.
 - 10 mm of paper is 611 motor steps in about 1.2 s; coils off afterwards. Light limited to 1 A.

@@ -99,7 +99,7 @@ Good to know:
 
 - Wrong type of card on the screen? Tap its name under the card and choose another. The shots stay and are counted again.
 - **Wait until the shot is on the phone, and then one second more.** After each shot the target saves it and waits for
-  silence. It misses a shot fired in that time. That usually takes 0.8 s and at most took 1.7 s.
+  silence. It misses a shot fired in that time. That usually takes 0.8 s; the longest in our tests was 1.9 s.
 - A dot with a question mark is uncertain and does not count until you tap it and say so.
 - "No position" means that the target heard a shot but does not trust the place. It never guesses.
 - Everything is kept on the target, not on the phone, and is meant to survive a power cut (tested with resets so far).
