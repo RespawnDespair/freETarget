@@ -19,6 +19,9 @@
 - Flash is written only while measuring is paused or deaf. A pause lasts at most 0.5 s.
 - The page loads nothing from outside the target. The firmware sends codes, never sentences. Every text exists in English and Dutch; English is the default.
 - Whole points only. Calibre default 4.5 mm. Hotspot `FET-<name>`, open by default, `192.168.10.9`, HTTP 80, TCP 1090, serial 115200.
+- **Test builds join the home network** (decided by Jelle), so this Mac stays online. Name and password are in `wifi_test.h`, filled in by Jelle, ignored by git and
+  never printed or read out. `build.sh --home` uses it. The normal build makes the hotspot; Jelle tests that separately afterwards.
+- Development is done without microphones on GPIO 4 to 7; those inputs get a pull-down.
 - Serial output contains only freETarget JSON, except in a build with `PLAYBACK`.
 - Commits end with `Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>`. Copied code keeps its licence text.
 
@@ -96,16 +99,16 @@ uint8_t measure_stuck();                    // mask of pins not low for more tha
 ```
 
 - [ ] **Step 1: `partitions.csv`:** `nvs` 0x9000 size 0x5000; `otadata` 0xe000 size 0x2000; `app0` 0x10000 and `app1` 0x310000, each 0x300000; `storage` (data, littlefs) 0x610000 size 0x9E0000; `coredump` 0xFF0000 size 0x10000.
-- [ ] **Step 2: `build.sh [--upload] [--playback]`** calls `arduino-cli compile` with the FQBN above and `-DPLAYBACK` when asked.
+- [ ] **Step 2: `build.sh [--upload] [--playback] [--home]`** calls `arduino-cli compile` with the FQBN above and `-DPLAYBACK` when asked.
 - [ ] **Step 3: `measure.cpp`.** Move `record()` from `shot_test.ino` with 20 ms slices, 100 ms recording, 20 us hold, 6000 changes in internal RAM. The task owns core 1; `loop()` deletes itself. Between slices the task checks for a pause and measures how long interrupts were on; keep the longest gap for the report. After `measure_release()` it waits until all pins are low for 300 ms.
-- [ ] **Step 4: `playback.cpp`** (only with `PLAYBACK`). Four RMT transmit channels on GPIO 10 to 13 at 10 MHz, started together with `rmt_new_sync_manager`, input enabled on the same pins so `measure_begin(10)` reads them. A line `PLAY <n> <before> <t:state ...>` over serial loads a recording; the board answers with what it measured, in the output format of `shot_test`, plus the longest gap, free memory and reset reason. Core 0 also runs the hotspot, a page that fetches 8 KB twice per second, and between playbacks a 30 KB file write inside a pause.
+- [ ] **Step 4: `playback.cpp`** (only with `PLAYBACK`). Four RMT transmit channels on GPIO 10 to 13 at 10 MHz, started together with `rmt_new_sync_manager`, input enabled on the same pins so `measure_begin(10)` reads them. A line `PLAY <n> <before> <t:state ...>` over serial loads a recording; the board answers with what it measured, in the output format of `shot_test`, plus the longest gap, free memory and reset reason. Core 0 also runs WiFi, a page that fetches 8 KB twice per second, and between playbacks a 30 KB file write inside a pause.
 - [ ] **Step 5: `play_recordings.py`** plays the recordings of 28 December in turn until `--count` is reached and checks each one:
   - first edge per microphone, and each pulse start after more than 25 us of quiet, within 1 us of the original, relative to the first edge;
   - `judge_first` gives the same outcome, x and y within 0.5 mm;
   - no restart, and no playback without a recording.
   It prints a summary and exits 1 on any failure.
 - [ ] **Step 6:** Run `./build.sh --playback --upload` and `python3 tools/play_recordings.py --count 5`. Expected: 5 of 5.
-- [ ] **Step 7: The proof. Jelle connects two phones to the hotspot and leaves the page open.** Run `--count 200` (about half an hour). Expected: `200 of 200, 0 restarts`. Also expected: writing 30 KB in a pause takes less than 0.5 s.
+- [ ] **Step 7: The proof. Jelle opens the page on two phones on the home network and leaves it open.** Run `--count 200` (about half an hour). Expected: `200 of 200, 0 restarts`. Also expected: writing 30 KB in a pause takes less than 0.5 s.
 - [ ] **Step 8: If it fails, stop here** and report to Jelle with the numbers; do not start Task 3. After a restart, read the coredump partition first.
 - [ ] **Step 9: Commit** "ESP32 target: measuring next to WiFi, proven with played recordings", with the summary in the message.
 
@@ -263,7 +266,7 @@ Actions: `start`, `stop`, `test`, `switch {shooter}`, `new_card {card}`, `remove
 - [ ] **Step 5: `net`:** hotspot with fixed address, DHCP and mDNS name `target`. Changing the name or password restarts the hotspot 2 s after the answer.
 - [ ] **Step 6: The main task on core 0** takes a recording, skips judging in Stopped, remaps, judges, updates `MicWatch`, adds it to the session, sends it to the apps, saves session and recording, and then calls `measure_release()`. One mutex guards session and settings. In Testing only the microphone page changes; after 5 minutes Testing becomes Stopped by itself. A restart that was not a power-up or an upload raises the restart count.
 - [ ] **Step 7: `fet_link`:** TCP 1090 with at most two clients, and serial, both through `Framer`. Settings changed this way are saved the same way.
-- [ ] **Step 8:** `./build.sh --upload`. Joining the hotspot takes this Mac off the internet, so **ask Jelle first**; run `test_api.py` in one go, or let the board temporarily join the home network in a test build. Expected: all pass; page answers within 5 s after power-up.
+- [ ] **Step 8:** `./build.sh --home --upload`, then `test_api.py --host <address>`. Expected: all pass; page answers within 5 s after power-up.
 - [ ] **Step 9: Commit** "ESP32 target: hotspot, page server and freETarget link".
 
 ### Task 8: The phone page
@@ -290,6 +293,7 @@ Actions: `start`, `stop`, `test`, `switch {shooter}`, `new_card {card}`, `remove
 - [ ] **Step 2: Power cut:** with playback running, pull the plug five times right after a shot appears on the page. Expected: that shot is there after every restart.
 - [ ] **Step 3: Existing app:** connect freETarget Minimalist for macOS v0.3.11-beta.1 by TCP, read the settings and play five recordings. Expected: five shots in the right place. Installing the app: ask Jelle first.
 - [ ] **Step 4: `README.md`** in English: parts, wiring, tuning the microphones (link to the KY-037 values), building with Arduino IDE or `build.sh`, first use, tests, and what is not proven.
-- [ ] **Step 5: Shooting, by Jelle, without a laptop:** the list "Done when" in the spec, points 3, 4 and 6: two shooters, own cards, at most ten shots per card, 20 shots in all, iPhone and Android. Measure the holes from photos as on 28 December. Expected: at least 18 of 20 within 3 mm, no normal hit more than 6 mm off.
-- [ ] **Step 6:** Copy the recordings of this session to `tests/recordings`, regenerate `expected.jsonl`, write the result in the README, also if it is not met.
-- [ ] **Step 7: Commit** "ESP32 target: stage 1 complete", or describe honestly what is missing.
+- [ ] **Step 5: Hotspot, by Jelle:** upload the normal build; join `FET-TARGET`, open `http://192.168.10.9`, change the name and set a password, join again.
+- [ ] **Step 6: Shooting, by Jelle, without a laptop:** the list "Done when" in the spec, points 3, 4 and 6: two shooters, own cards, at most ten shots per card, 20 shots in all, iPhone and Android. Measure the holes from photos as on 28 December. Expected: at least 18 of 20 within 3 mm, no normal hit more than 6 mm off.
+- [ ] **Step 7:** Copy the recordings of this session to `tests/recordings`, regenerate `expected.jsonl`, write the result in the README, also if it is not met.
+- [ ] **Step 8: Commit** "ESP32 target: stage 1 complete", or describe honestly what is missing.
