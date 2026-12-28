@@ -249,6 +249,7 @@ try {
   await step('dark, and asleep in between', async () => {
     const c = await phone(320, 568, 'nl', true); await shot(10, 10); await shot(2, 4); await c.text('Laatste schot'); await c.picture('shoot'); await c.tap('Instellingen'); await c.picture('settings'); await c.tap('Wapens'); await c.picture('settings-weapons'); await c.tap('Kaartsoorten'); await c.picture('settings-cards');
     assert.ok(await c.run(`(() => { const x = document.querySelector('.tabs'); return x.scrollWidth <= x.clientWidth; })()`), 'every tab in sight on a small phone');
+    await c.tap('Kaartsoorten'); await c.tap('Kaart toevoegen'); await c.text('Aantal doelen'); await c.run(`document.querySelector('details').open = true`); await c.picture('card-new', true); await c.tap('Terug');
   });
   await step('connection lost and back', async () => {
     target.stop(); await sleep(3800); await a.text('No connection'); await a.picture('lost');
