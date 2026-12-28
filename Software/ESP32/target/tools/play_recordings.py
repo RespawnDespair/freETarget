@@ -2,14 +2,19 @@
 """Plays recorded shots on the board (build.sh --playback) and checks that it measures them correctly.
 
 Compared are the first edge of every microphone and every later pulse after more than 25 us of quiet. The
-recordings already went through the 20 us hold of the firmware, so shorter gaps cannot come back identical.
+recordings already went through the 20 us hold of the firmware and now go through it again, so shorter gaps
+disappear. That can change the outcome too (6 of the 56 recordings), so the outcome is compared with that of the
+recording after a calculated second hold.
 """
 import argparse
 import bisect
 import glob
 import json
+import re
 import sys
+import threading
 import time
+import urllib.request
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -17,6 +22,7 @@ sys.path.insert(0, str(HERE.parent.parent / "shot_test"))
 from shot_analysis import NAMES, judge_first  # noqa: E402
 
 QUIET_US, TOLERANCE_US, TOLERANCE_MM = 25.0, 1.0, 0.5
+CHANGES = re.compile(r"\d+\.\d\d:[0-9A-F]( \d+\.\d\d:[0-9A-F])*")
 
 
 def starts(changes):
@@ -42,6 +48,30 @@ def verdict(changes, mapping):
     return judge_first([[t - t0, remap(s)] for t, s in changes], 0, 6.0)
 
 
+def hold(changes, us):
+    """What the firmware makes of these changes: an output is low again only after us without a pulse."""
+    events = []
+    for pin in range(4):
+        level, fell = 0, None
+        for t, state in changes:
+            now = state >> pin & 1
+            if now and not level:
+                if fell is None or t - fell >= us:
+                    events += [(fell + us, pin, 0)] if fell is not None else []
+                    events.append((t, pin, 1))
+                fell = None
+            if level and not now:
+                fell = t
+            level = now
+        if fell is not None:
+            events.append((fell + us, pin, 0))
+    state, out = 0, []
+    for t, pin, level in sorted(events):
+        state = state | 1 << pin if level else state & ~(1 << pin)
+        out.append([t, state])
+    return out
+
+
 def compare(original, measured, mapping):
     """List of differences, and the largest time error in us."""
     problems, worst = [], 0.0
@@ -56,11 +86,17 @@ def compare(original, measured, mapping):
             worst = max(worst, error)
             if error > TOLERANCE_US:
                 problems.append(f"pin {pin}: pulse at {t:.2f} is off by {error:.2f} us")
-    a, b = verdict(original, mapping), verdict(measured, mapping)
-    if a["status"] != b["status"] or ("raw" in a) != ("raw" in b):
-        problems.append(f"outcome {b['status']}, expected {a['status']}")
-    elif a["status"] in ("good", "fair") and max(abs(a["x"] - b["x"]), abs(a["y"] - b["y"])) > TOLERANCE_MM:
-        problems.append(f"position {b['x']}, {b['y']}, expected {a['x']}, {a['y']}")
+    b, wrong = verdict(measured, mapping), []
+    for us in (20.0, 19.5, 20.5):       # a gap of almost exactly 20 us may go either way
+        a = verdict(hold(original, us), mapping)
+        if a["status"] != b["status"] or ("raw" in a) != ("raw" in b):
+            wrong.append(f"outcome {b['status']}, expected {a['status']}")
+        elif a["status"] in ("good", "fair") and max(abs(a["x"] - b["x"]), abs(a["y"] - b["y"])) > TOLERANCE_MM:
+            wrong.append(f"position {b['x']}, {b['y']}, expected {a['x']}, {a['y']}")
+        else:
+            wrong = []
+            break
+    problems += wrong[:1]
     return problems, worst
 
 
@@ -80,11 +116,48 @@ def lines(port, seconds):
             yield line
 
 
+def send(port, changes):
+    """Sends a recording in pieces; returns how often it had to start again, or None if it never arrived."""
+    tokens = [str(len(changes))] + [f"{t:.2f}:{s:X}" for t, s in changes]
+    total = 0
+    for c in "".join(tokens).encode():
+        total = (total * 31 + c) & 0xFFFFFFFF
+    for attempt in range(5):
+        port.reset_input_buffer()
+        port.write(f"PLAY {tokens[0]}\n".encode())
+        ok = True
+        for i in range(1, len(tokens), 32):
+            part = tokens[i:i + 32]
+            port.write((" ".join(part) + "\n").encode())
+            if len(part) == 32:
+                ok = next((s == "+" for s in lines(port, 3) if s in ("+", "RESEND")), False)
+                if not ok:
+                    break
+        if ok:
+            port.write(f"{total:X}\n".encode())
+            return attempt
+        time.sleep(1.5)                 # the board gives up waiting after 1 s
+    return None
+
+
+def visit(address, pages):
+    """A visitor that keeps loading 8 KB, five times a second: busier than a phone with the page open."""
+    while True:
+        try:
+            with urllib.request.urlopen(f"http://{address}/load", timeout=3) as r:
+                pages["good" if len(r.read()) == 8192 else "bad"] += 1
+        except OSError:
+            pages["bad"] += 1
+        time.sleep(0.2)
+
+
 def main():
     import serial
     p = argparse.ArgumentParser()
     p.add_argument("--count", type=int, default=200)
     p.add_argument("--port", default=next(iter(glob.glob("/dev/cu.usbmodem*") + glob.glob("/dev/cu.usbserial*")), None))
+    p.add_argument("--only", help="play one recording, for example 20261228_series1:12")
+    p.add_argument("--visitors", type=int, default=4, help="load the board's page this many times at once")
     args = p.parse_args()
     port = serial.Serial(args.port, 921600, timeout=0.5)
     hello = None
@@ -95,42 +168,58 @@ def main():
             break
     if not hello:
         sys.exit("no answer from the board")
+    for _ in lines(port, 1.5):          # answers to earlier questions
+        pass
     print(hello, flush=True)
 
-    shots = list(recordings())
-    good = restarts = 0
+    address, pages = hello.split("address=")[1], {"good": 0, "bad": 0}
+    for _ in range(args.visitors):
+        threading.Thread(target=visit, args=(address, pages), daemon=True).start()
+
+    shots = [r for r in recordings() if args.only in (None, r[0])]
+    good = restarts = resent = 0
     worst, stat, begin, longest = 0.0, {}, time.time(), {}
     for i in range(args.count):
         name, changes, mapping = shots[i % len(shots)]
-        text = f"PLAY {len(changes)}\n" + " ".join(f"{t:.2f}:{s:X}" for t, s in changes) + "\n"
-        port.write(text.encode())
+        resent += send(port, changes) or 0
         measured, problems, done = [], ["no answer"], False
         for line in lines(port, 12):
-            if line.startswith(("HELLO", "starting", "Guru", "rst:")):
-                restarts += line.startswith(("starting", "Guru"))
+            if line.startswith(("starting", "Guru", "rst:")):
+                restarts += line.startswith("starting")
                 problems = ["the board restarted: " + line]
-                if line.startswith("HELLO"):
-                    break
+            elif line == "RESEND":          # the sum was wrong
+                resent += 1 + (send(port, changes) or 0)
             elif line.startswith("NOTHING"):
                 problems = [line]
                 break
             elif line.startswith("STAT"):
                 stat = dict(kv.split("=") for kv in line.split()[1:])
-                for k in ("pause_ms", "save_ms", "judge_us"):
+                for k in ("pause_ms", "save_ms", "judge_us", "look_ns", "gap_us"):
                     longest[k] = max(longest.get(k, 0), int(stat[k]))
                 problems, error = compare(changes, measured, mapping) if measured else (["empty recording"], 0)
                 if stat["pause_ok"] != "1":
                     problems.append("could not pause")
+                if int(stat["look_ns"]) > 1000:
+                    problems.append(f"did not look for {stat['look_ns']} ns")
                 worst, done = max(worst, error), True
                 break
-            elif ":" in line:
+            elif not CHANGES.fullmatch(line):
+                if not line.startswith(("SHOT", "END", "+")):
+                    print(f"{i + 1} the board says: {line[:300]!r}", flush=True)
+            else:
                 measured += [[float(a), int(b, 16)] for a, b in (x.split(":") for x in line.split())]
         good += done and not problems
         if problems:
             print(f"{i + 1} {name}: {'; '.join(problems[:4])}", flush=True)
+        if problems == ["no answer"]:
+            try:
+                with urllib.request.urlopen(f"http://{address}/state", timeout=3) as r:
+                    print("   state:", r.read().decode(), flush=True)
+            except OSError as e:
+                print("   state: no answer either:", e, flush=True)
         if (i + 1) % 25 == 0:
             print(f"{good} of {i + 1}, {time.time() - begin:.0f} s, {stat}", flush=True)
-    print(f"{good} of {args.count}, {restarts} restarts, worst time error {worst:.2f} us, longest {longest}, last {stat}")
+    print(f"{good} of {args.count}, {restarts} restarts, worst time error {worst:.2f} us, pages {pages}, sent again {resent}, longest {longest}, last {stat}")
     sys.exit(good != args.count or restarts > 0)
 
 

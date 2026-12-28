@@ -11,6 +11,14 @@
 
 static void main_task(void*)
 {
+  // Started here, so its interrupts run on core 0: core 1 has them off most of the time and would lose data.
+#ifdef PLAYBACK
+  Serial.setRxBufferSize(8192);
+  Serial.begin(921600);
+  Serial.setRxFIFOFull(32);
+#else
+  Serial.begin(115200);
+#endif
 #ifdef PLAYBACK
   playback_run();
 #endif
@@ -19,12 +27,6 @@ static void main_task(void*)
 
 void setup(void)
 {
-#ifdef PLAYBACK
-  Serial.setRxBufferSize(8192);
-  Serial.begin(921600);
-#else
-  Serial.begin(115200);
-#endif
   xTaskCreatePinnedToCore(main_task, "main", 12288, NULL, 2, NULL, 0);
 }
 

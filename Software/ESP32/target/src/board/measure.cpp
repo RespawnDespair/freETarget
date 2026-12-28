@@ -34,22 +34,31 @@ static inline __attribute__((always_inline)) uint32_t read_pins(void)
  * Look for one slice; when a pin goes high, record every change for RECORD_US.
  * The LM393 has no hysteresis and chatters at more than 1 MHz around its threshold, so an output
  * counts as high from its first pulse until it was low for HOLD_US. The leading edge is not delayed.
+ *
+ * noinline is essential: without it the compiler merges this into measure_task, which is in flash, and
+ * waiting for flash then blinds the loop for up to 9 us. From internal memory it looks at least every 1 us.
  */
-static int IRAM_ATTR record(bool* late)
+static int IRAM_ATTR __attribute__((noinline)) record(bool* late)
 {
   const uint32_t hold = HOLD_US * mhz, slice = SLICE_US * mhz, length = RECORD_US * mhz;
   uint32_t pulse[4] = {0, 0, 0, 0};
   uint32_t state = 0, start, now;
   int      n = 0;
   bool     first_look = true;
+  uint32_t last_look, longest_look = 0;
 
   *late = false;
   portENTER_CRITICAL(&mux);
-  start = esp_cpu_get_cycle_count();
+  start = last_look = esp_cpu_get_cycle_count();
   while ( true )
   {
     uint32_t next = read_pins();
     now = esp_cpu_get_cycle_count();
+    if ( (n != 0) && ((now - last_look) > longest_look) )
+    {
+      longest_look = now - last_look;
+    }
+    last_look = now;
     if ( next | state )
     {
       for (int i = 0; i != 4; i++)
@@ -87,6 +96,10 @@ static int IRAM_ATTR record(bool* late)
     }
   }
   portEXIT_CRITICAL(&mux);
+  if ( n != 0 )
+  {
+    stats.longest_look_ns = longest_look * 1000 / mhz;
+  }
   return n;
 }
 
@@ -160,6 +173,7 @@ static void measure_task(void*)
       {
         armed = false;
         pause_if_wanted();
+        wait_for_quiet();         // or a sound that began during the pause would be timed from its middle
         armed = true;
       }
       else

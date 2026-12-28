@@ -19,4 +19,5 @@ arduino-cli compile --fqbn "$FQBN" --warnings more --build-path build/out \
 [ -z "$upload" ] && exit 0
 PORT=${PORT:-$(ls /dev/cu.usbmodem* /dev/cu.usbserial* /dev/cu.wchusbserial* 2>/dev/null | head -1)}
 [ -z "$PORT" ] && { echo "no board found"; exit 1; }
-arduino-cli upload --fqbn "$FQBN" --input-dir build/out --port "$PORT" .
+arduino-cli upload --fqbn "$FQBN" --input-dir build/out --port "$PORT" . > build/upload.log 2>&1 || { tail -5 build/upload.log; exit 1; }
+echo "uploaded to $PORT"

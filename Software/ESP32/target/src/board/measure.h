@@ -15,6 +15,7 @@ struct MeasureStats
 {
   uint32_t longest_gap_us;  // longest time nobody looked at the pins while armed
   uint32_t late;            // recordings whose first edge fell in such a gap
+  uint32_t longest_look_ns; // longest time between two looks at the pins in the last recording
 };
 
 void measure_begin(int first_pin, bool pull_down);
