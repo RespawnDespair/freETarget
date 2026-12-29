@@ -50,12 +50,12 @@ button in Settings, Target; for another one, fill in your own sizes.
 
 | | Test frame | Box |
 |---|---|---|
-| Microphone to the one opposite, centre of the capsules | 260 mm | 300 mm |
+| Microphone to the one opposite, centre of the capsules | 260 mm | 260 mm |
 | Card to microphones | 13 mm | 13 mm |
-| Opening | 130 mm, square | 140 mm, round |
+| Opening | 130 mm, square | 140 mm, square |
 | Corner order | `ENSW` | `NESW` |
 
-Only the test frame has been shot at. Errors in these sizes become errors on the card, so measure your own frame.
+Only the test frame has been shot at; the sizes of the box come from its drawing. Errors in these sizes become errors on the card, so measure your own frame.
 
 ## Tuning the microphones
 

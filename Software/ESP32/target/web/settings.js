@@ -9,7 +9,7 @@ import { button, confirm, field, fill, gently, h, number, parse, t, toast } from
 import { editWeapon, weaponButton, weaponOf } from './weapons.js';
 
 const TEST_FRAME = { SENSOR: 260, Z_OFFSET: 13, OPENING: 130, ROUND: false, MIC_ORDER: 'ENSW' };
-const BOX = { SENSOR: 300, Z_OFFSET: 13, OPENING: 140, ROUND: true, MIC_ORDER: 'NESW' };
+const BOX = { SENSOR: 260, Z_OFFSET: 13, OPENING: 140, ROUND: false, MIC_ORDER: 'NESW' };
 
 const TABS = { shooters: () => t('shooters'), weapons: () => t('weapons'), cards: () => t('card_types'), target: () => t('title') };
 let tab = 'shooters';                          // stays the same when you come back from Align or the microphones

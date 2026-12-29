@@ -73,9 +73,9 @@ ESP32-S3 DevKitC-1 N16R8. KY-037 modules on 3.3 V, `D0` to GPIO 4, 5, 6 and 7.
 
 | | Test frame (default in stage 1) | Box (stage 3) |
 |---|---|---|
-| Microphone to opposite microphone (`SENSOR`) | 260 mm | 300 mm |
+| Microphone to opposite microphone (`SENSOR`) | 260 mm | 260 mm |
 | Card or strip to microphone plane (`Z_OFFSET`) | 13 mm | 13 mm |
-| Opening | square, 130 mm | round, 140 mm |
+| Opening | square, 130 mm | square, 140 mm, corners R15 |
 | Corner order of GPIO 4..7 (`MIC_ORDER`) | `ENSW` | `NESW` |
 
 The microphones sit on the diagonals. Seen from the front: N top left, E top right, S bottom right,
@@ -366,19 +366,19 @@ is divided with room for two firmware versions, so updating over WiFi (stage 4) 
 - In the card file a target has either `rings`, or `points` and `outline`: x and y of each point in turn, in mm from the place of the target.
   At most 20 targets on a card, and 32 points on an outline.
 
-Five-target cards may not fit the round
+Five-target cards may not fit the
 140 mm window and the 90 mm paper strip of the box; the page can warn, not solve it.
 
 ### Stage 3: the box
 
-Behaviour is fixed in `design-box.md` of the housing project:
+Behaviour is fixed in `design-box.md` of the housing project; the housing itself and its sizes are now in `design-compact.md`:
 
 - Pins: motor 10 to 13, light 16, feed button 17, screen 8 (SDA) and 9 (SCL). Avoid 0, 3, 19, 20, 35 to 37, 43 to 46 and 48.
 - White: ready. Green: shot registered, until the paper has moved. Red: starting, fault, or stopped on the page.
 - White only while the target really listens. After a shot it is deaf for 0.8 s (at most 1.9 s measured), so green lasts at least that long.
   Open, to be decided by Jelle: the colour after a sound without a position. Proposal: red until it listens again.
 - Screen: WiFi name, address, ready or not, number of shots.
-- 10 mm of paper is 611 motor steps in about 1.2 s; coils off afterwards. Light limited to 1 A.
+- 10 mm of paper is 752 motor steps in about 1.5 s (calculated, 24 teeth on the roller and 13 on the motor; the direction is not tried yet); coils off afterwards. Light limited to 1 A.
 - No change of light, screen or motor between the first edge of a shot and the end of its recording. The target is deaf while the motor runs.
 
 Paper movement is supported by card 4: where the paper was gone, positions were 3 to 6 mm off. Borrowed from the official firmware: move after every *n* shots.

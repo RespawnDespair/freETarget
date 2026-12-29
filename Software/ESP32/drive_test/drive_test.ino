@@ -31,7 +31,7 @@
 #define N_MICS        4
 
 #define STEPS_TURN    2048              // Full steps per turn of the motor shaft (nominal)
-#define GEAR_RATIO    1.5               // 24 teeth on the roller, 16 on the motor
+#define GEAR_RATIO    (24.0 / 13.0)     // 24 teeth on the roller, 13 on the motor, no idler: direction not tried yet
 #define ROLLER_MM     16.0
 #define STEPS_SECOND  500               // Top speed
 #define STEPS_START   150               // Speed of the first step
