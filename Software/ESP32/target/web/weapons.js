@@ -1,5 +1,4 @@
 // Weapons: how they are called, choosing one, adding and changing them.
-import { act } from './api.js';
 import { button, confirm, dialog, h, number, parse, t } from './ui.js';
 
 const TYPES = ['break_barrel', 'pcp', 'co2', 'pump', 'other'], CALIBRES = [4.5, 5.5, 6.35];
@@ -10,7 +9,7 @@ export const weaponOf = (state, shooter) => state.weapons.find((w) => w.id === s
 
 // Sends a new shooter or weapon, and waits until it is in the state: only then its number is known.
 async function add(app, list, what, more) {
-  const known = new Set(app.state[list].map((x) => x.id)), error = await act(what, more);
+  const known = new Set(app.state[list].map((x) => x.id)), error = await app.send(what, more);
   for (let i = 0; !error && i < 60; i++) {
     const fresh = app.state[list].find((x) => !known.has(x.id));
     if (fresh) return { id: fresh.id };
@@ -54,7 +53,7 @@ export function editWeapon(app, w, done) {
     CALIBRES.map((c) => h('option', { value: c, selected: c === (w?.calibre ?? CALIBRES[0]) }, `${number(c, 2)} mm`)), h('option', { value: 'own', selected: !usual }, t('own_calibre')));
   formDialog(w ? t('edit_weapon') : t('add_weapon'), [field(t('name'), name), field(t('weapon_type'), type), field(t('calibre'), calibre), ownField], async () => {
     const value = { name: name.value.trim(), type: type.value, calibre: calibre.value === 'own' ? parse(own.value) : Number(calibre.value) };
-    if (w) return act('weapon_edit', { weapon: w.id, ...value });
+    if (w) return app.send('weapon_edit', { weapon: w.id, ...value });
     const { id, error } = await add(app, 'weapons', 'weapon_add', value);
     if (id) done?.(id);
     return error;

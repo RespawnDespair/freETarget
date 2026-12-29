@@ -81,11 +81,34 @@ export function showSettings(app, main) {
     update(true);
   }
 
+  // Two targets next to each other: the second one is told whom to follow, on its own page.
+  function beside() {
+    const s = app.state, link = s.link, title = t('second_target');
+    if (link?.role === 'leader') {
+      const leave = async () => { if (await (link.connected && app.partner ? app.partner.act('set', { LINK_TO: '' }) : app.act('unlink'))) toast(t('saved')); };
+      return section(title, h('p', {}, link.connected ? t('linked_with', { name: link.name }) : t('linked_lost', { name: link.name })), setting('TURN_SHOTS', t('turn_shots'), t('turn_shots_hint')), hint(t('not_safe')),
+        button(t('unlink'), () => confirm(t('unlink_sure', { name: link.name }), t('unlink'), leave), { 'data-key': 'unlink' }));
+    }
+    if (link) {
+      return section(title, h('p', {}, link.connected ? t('follows', { name: link.name }) : t('follows_lost', { name: link.name })),
+        button(t('unlink'), () => confirm(t('unlink_sure', { name: s.settings.NAME_TEXT }), t('unlink'), () => app.act('set', { LINK_TO: '' })), { 'data-key': 'unlink' }));
+    }
+    const words = { autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' };
+    const leader = h('input', { ...draft('leader'), ...words, maxlength: 20 }), password = h('input', { ...draft('leader_password'), ...words, maxlength: 63 });
+    const name = h('input', { ...draft('second', s.settings.NAME_TEXT === 'TARGET' ? 'TARGET-2' : s.settings.NAME_TEXT), ...words, maxlength: 20 });
+    return section(title, hint(t('second_hint')), h('details', { open: 'leader' in drafts }, h('summary', {}, t('second_begin')), h('form', { class: 'stack', onsubmit: (e) => {
+      e.preventDefault();
+      const to = leader.value.trim(), values = { LINK_TO: to, LINK_PWD: password.value, NAME_TEXT: name.value.trim() };
+      if (!to) { leader.focus(); return; }
+      confirm(t('link_sure', { name: to }), t('link'), () => app.act('set', values));
+    } }, field(t('leader_name'), leader, t('leader_name_hint')), field(t('leader_password'), password), field(t('own_name'), name), h('button', { class: 'main' }, t('link')))));
+  }
+
   function wifi() {
     const s = app.state, name = h('input', { ...draft('target', s.settings.NAME_TEXT), maxlength: 20, autocomplete: 'off', autocapitalize: 'characters' });
     const password = h('input', { ...draft('password'), type: 'text', maxlength: 63, autocomplete: 'off', autocapitalize: 'none', spellcheck: 'false' });
     const change = (more) => confirm(t('wifi_sure', { name: more.NAME_TEXT ?? s.settings.NAME_TEXT }), t('change_wifi'), async () => { if (await app.act('set', more)) { delete drafts.password; delete drafts.target; toast(t('saved')); update(true); } });
-    const place = section(t('wifi'), s.open ? h('p', { class: 'warning' }, t('wifi_open')) : hint(t('wifi_closed')),
+    const place = section(t('wifi'), s.link?.role === 'leader' && hint(t('link_wifi')), s.open ? h('p', { class: 'warning' }, t('wifi_open')) : hint(t('wifi_closed')),
       h('form', { class: 'stack', onsubmit: (e) => { e.preventDefault(); change({ NAME_TEXT: name.value.trim(), ...(password.value && { WIFI_PWD: password.value }) }); } },
         field(t('target_name'), name), field(s.open ? t('password') : t('password_new'), password, t('password_hint')), h('button', {}, t('change_wifi'))),
       !s.open && button(t('remove_password'), () => change({ WIFI_PWD: '' })));
@@ -113,7 +136,7 @@ export function showSettings(app, main) {
       target: () => [section(t('microphones'), button(t('test_mics'), () => app.go('mics'))),
         section(t('align'), hint(t('align_hint')), counted < 5 && hint(t('align_needs', { n: counted })), button(t('align'), () => app.go('align'), { disabled: counted < 5 }),
           h('div', { class: 'grid' }, setting('X_OFFSET', t('x_offset')), setting('Y_OFFSET', t('y_offset'))), hint(t('accuracy_hint'))),
-        frame(), wifi(), hint(t('version', { v: s.version }))],
+        frame(), wifi(), beside(), hint(t('version', { v: s.version }))],
     };
     card ??= me.card.id;
     if (!app.cards.has(card)) card = app.cards.keys().next().value;

@@ -1,5 +1,4 @@
 // Making or changing a card with figures: tap them on a photo of the card, and give each its points.
-import { act } from './api.js';
 import { svgNode } from './card_view.js';
 import { buildFigures, figuresOf, labelPlace, MOST_FIGURES, MOST_POINTS, ready } from './figures.js';
 import { outside } from './make_card.js';
@@ -148,10 +147,10 @@ export function showFigureEdit(app, main) {
     if (missing) { say(missing === 'none' ? t('figures_none') : t('figures_points')); return; }
     const name = work.name.trim(), made = buildFigures({ ...work, name: work.card && name === work.oldName ? work.card.name : name });
     save.disabled = true;
-    const sent = work.photo && !work.photo.kept ? await sendPhoto(work.photo.canvas) : { id: work.photo?.kept ?? work.card?.photo };
+    const sent = work.photo && !work.photo.kept ? await sendPhoto(app, work.photo.canvas) : { id: work.photo?.kept ?? work.card?.photo };
     if (sent.id) made.photo = sent.id;
-    const error = sent.error ?? (work.card ? await act('card_edit', { id: work.card.id, card: made }) : await act('card_add', { card: made }));
-    if (error && sent.id && work.photo && !work.photo.kept) act('photo_remove', { id: sent.id });       // nothing uses it now
+    const error = sent.error ?? (work.card ? await app.send('card_edit', { id: work.card.id, card: made }) : await app.send('card_add', { card: made }));
+    if (error && sent.id && work.photo && !work.photo.kept) app.send('photo_remove', { id: sent.id });       // nothing uses it now
     save.disabled = false;
     if (error) { say(t('error_' + error)); return; }
     work = null;

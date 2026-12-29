@@ -36,6 +36,8 @@ static bool good_name(const std::string& s)
   return !s.empty() && (s.size() <= 20);
 }
 
+static bool good_name_or_none(const std::string& s) { return s.empty() || good_name(s); }
+
 static bool good_order(const std::string& s)
 {
   bool ok = s.size() == 4;
@@ -80,6 +82,9 @@ static bool apply(Settings& s, const std::string& key, JsonVariantConst v)
   if ( key == "PAPER_TIME" )  return whole(v, 0, 10000, s.paper_time);
   if ( key == "NAME_TEXT" )   return text(v, good_name, s.name_text);
   if ( key == "WIFI_PWD" )    return text(v, good_password, s.wifi_pwd);
+  if ( key == "LINK_TO" )     return text(v, good_name_or_none, s.link_to);
+  if ( key == "LINK_PWD" )    return text(v, good_password, s.link_pwd);
+  if ( key == "TURN_SHOTS" )  return whole(v, 1, 100, s.turn_shots);
   if ( key == "MIC_ORDER" )   return text(v, good_order, s.mic_order);
   if ( (key == "ROUND") && v.is<bool>() )
   {
@@ -124,9 +129,12 @@ std::string Settings::json(bool with_password) const
   d["TEMPERATURE"] = temperature;
   d["LED_BRIGHT"] = led_bright;
   d["PAPER_TIME"] = paper_time;
+  d["LINK_TO"] = link_to;
+  d["TURN_SHOTS"] = turn_shots;
   if ( with_password )
   {
     d["WIFI_PWD"] = wifi_pwd;
+    d["LINK_PWD"] = link_pwd;
   }
   std::string out;
   serializeJson(d, out);

@@ -28,9 +28,9 @@ test('every text that is used exists, and every text is used', () => {
 test('every code the target can send has a text', () => {
   const need = {
     reason: ['missing_mic', 'too_sensitive', 'outside', 'disagree'],
-    error: ['unknown_shooter', 'unknown_shot', 'history_full', 'bad_value', 'unknown_card', 'unknown_action', 'bad_request', 'storage', 'other_shooter', 'card_full', 'unknown_weapon', 'weapon_in_use', 'bad_card', 'card_in_use', 'too_many_cards', 'bad_photo', 'unknown_photo', 'connection'],
+    error: ['unknown_shooter', 'unknown_shot', 'history_full', 'bad_value', 'unknown_card', 'unknown_action', 'bad_request', 'storage', 'other_shooter', 'same_name', 'not_linked', 'still_linked', 'card_full', 'unknown_weapon', 'weapon_in_use', 'bad_card', 'card_in_use', 'too_many_cards', 'bad_photo', 'unknown_photo', 'connection'],
     fault: ['stuck', 'silent', 'storage'],
-    mode: ['ready', 'stopped', 'testing'],
+    mode: ['ready', 'stopped', 'testing', 'waiting', 'hit', 'heard'],
     outcome: ['hit', 'corrected', 'uncertain', 'none'],
     reset: ['none', 'panic', 'interrupt_watchdog', 'task_watchdog', 'watchdog', 'low_voltage'],
     type: ['break_barrel', 'pcp', 'co2', 'pump', 'other'],

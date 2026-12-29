@@ -15,6 +15,21 @@ static esp_err_t send_json(httpd_req_t* r, const std::string& s)
   return httpd_resp_send(r, s.data(), s.size());
 }
 
+// The page comes from the leading target and also asks us. Other pages in the browser may not read our answers.
+static void allow_leader(httpd_req_t* r)
+{
+  static char origin[64];                     // has to stay until the answer is sent; there is one server task
+  if ( httpd_req_get_hdr_value_str(r, "Origin", origin, sizeof(origin)) == ESP_OK )
+  {
+    Lock lock;
+    if ( target->link.allows(origin) )
+    {
+      httpd_resp_set_hdr(r, "Access-Control-Allow-Origin", origin);
+      httpd_resp_set_hdr(r, "Vary", "Origin");
+    }
+  }
+}
+
 static uint32_t argument(httpd_req_t* r, const char* name, uint32_t otherwise)
 {
   char query[64], value[16];
@@ -27,6 +42,7 @@ static uint32_t argument(httpd_req_t* r, const char* name, uint32_t otherwise)
 
 static esp_err_t get_state(httpd_req_t* r)
 {
+  allow_leader(r);
   std::string s;
   {
     Lock lock;
@@ -75,6 +91,7 @@ static esp_err_t send_answer(httpd_req_t* r, const std::string& answer)
 
 static esp_err_t get_history(httpd_req_t* r)
 {
+  allow_leader(r);
   uint32_t    limit = argument(r, "limit", 20), before = argument(r, "before", 0);
   std::string s;
   {
@@ -86,6 +103,7 @@ static esp_err_t get_history(httpd_req_t* r)
 
 static esp_err_t get_cards(httpd_req_t* r)
 {
+  allow_leader(r);
   std::string s;
   {
     Lock lock;
@@ -96,6 +114,7 @@ static esp_err_t get_cards(httpd_req_t* r)
 
 static esp_err_t get_mics(httpd_req_t* r)
 {
+  allow_leader(r);
   std::string s;
   {
     Lock lock;
@@ -106,6 +125,7 @@ static esp_err_t get_mics(httpd_req_t* r)
 
 static esp_err_t post_action(httpd_req_t* r)
 {
+  allow_leader(r);
   std::string body, answer;
   if ( esp_err_t e = receive(r, LONGEST_REQUEST, body) )
   {
@@ -118,8 +138,24 @@ static esp_err_t post_action(httpd_req_t* r)
   return send_answer(r, answer);
 }
 
+static esp_err_t post_link(httpd_req_t* r)
+{
+  std::string body, answer;
+  if ( esp_err_t e = receive(r, 512, body) )
+  {
+    return (e == ESP_ERR_INVALID_SIZE) ? ESP_OK : e;
+  }
+  {
+    Lock lock;
+    answer = target->linked(body, uptime_ms());
+    measure_tag(target->session.tag());
+  }
+  return send_answer(r, answer);
+}
+
 static esp_err_t post_photo(httpd_req_t* r)
 {
+  allow_leader(r);
   std::string jpeg, answer;
   if ( esp_err_t e = receive(r, LONGEST_PHOTO, jpeg) )
   {
@@ -134,6 +170,7 @@ static esp_err_t post_photo(httpd_req_t* r)
 
 static esp_err_t get_photo(httpd_req_t* r)
 {
+  allow_leader(r);
   std::string s;
   {
     Pause pause;
@@ -150,6 +187,7 @@ static esp_err_t get_photo(httpd_req_t* r)
 
 static esp_err_t get_recordings(httpd_req_t* r)
 {
+  allow_leader(r);
   httpd_resp_set_type(r, "application/x-ndjson");
   httpd_resp_set_hdr(r, "Content-Disposition", "attachment; filename=\"recordings.jsonl\"");
   std::vector<uint32_t> ids;
@@ -202,8 +240,8 @@ void http_begin()
   const struct { const char* uri; httpd_method_t method; esp_err_t (*handler)(httpd_req_t*); } all[] = {
     {"/api/state", HTTP_GET, get_state},     {"/api/action", HTTP_POST, post_action},        {"/api/history", HTTP_GET, get_history},
     {"/api/mics", HTTP_GET, get_mics},       {"/api/recordings", HTTP_GET, get_recordings},  {"/api/cards", HTTP_GET, get_cards},
-    {"/api/photo", HTTP_GET, get_photo},     {"/api/photo", HTTP_POST, post_photo},
-      {"/*", HTTP_GET, get_file},
+    {"/api/photo", HTTP_GET, get_photo},     {"/api/photo", HTTP_POST, post_photo},      {"/api/link", HTTP_POST, post_link},
+    {"/*", HTTP_GET, get_file},
   };
   httpd_handle_t server = NULL;
   httpd_config_t config = HTTPD_DEFAULT_CONFIG();

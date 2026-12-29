@@ -152,6 +152,26 @@ def main():
         assert [x["corner"] for x in m["mics"]] == list("NESW") and "restarts" in m
         print("     restarts nobody asked for:", m["restarts"], m["last_reset"])
 
+    def link():
+        """A second target that reports, whose turn it gets, and that leaves again."""
+        def report(**more):
+            status, body, _ = t.ask("POST", "/api/link", json.dumps({"name": "TEST-2", "address": "1.2.3.4", "turn": 1, "finished": 0, "open": False, **more}))
+            return status, json.loads(body)
+        assert t.ask("POST", "/api/link", "x")[0] == 400 and t.ask("POST", "/api/link", "x" * 600)[0] == 400
+        assert t.act("turn", mine=False) == "not_linked" and t.act("set", LINK_TO=t.state()["settings"]["NAME_TEXT"]) == "same_name"
+        try:
+            status, answer = report()
+            assert status == 200 and answer["ok"] and answer["yours"] is False, answer
+            assert t.state()["link"]["name"] == "TEST-2" and report(name="TEST-3", address="1.2.3.5")[0] == 400
+            assert t.act("turn", mine=False) == "ok"
+            turn = report()[1]
+            assert turn["yours"] is True and turn["turn"] > answer["turn"] and t.state()["link"]["mine"] is False
+            assert report(turn=turn["turn"], finished=turn["turn"])[1]["yours"] is False and t.state()["link"]["mine"] is True
+        finally:
+            report(leaving=True)
+        assert t.state()["link"] is None
+        assert not t.ask("GET", "/api/state", headers={"Origin": "http://1.2.3.4"})[2].get("Access-Control-Allow-Origin")
+
     def many():
         errors, slowest = [], [0.0]
 
@@ -188,7 +208,7 @@ def main():
         assert t.state()["settings"]["X_OFFSET"] == 2.5
 
     try:
-        for f in (state, files, buttons, shooters, weapons, cards, figures, photo, session, settings, mics, many, too_long, app):
+        for f in (state, files, buttons, shooters, weapons, cards, figures, photo, session, settings, mics, link, many, too_long, app):
             check(f.__name__, f, bad)
     finally:
         t.act("set", **wanted)

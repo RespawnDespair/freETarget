@@ -1,6 +1,7 @@
 #include "app.h"
 #include "fet_link.h"
 #include "http_api.h"
+#include "link_task.h"
 #include "measure.h"
 #include "net.h"
 #include "playback.h"
@@ -87,7 +88,7 @@ static void handle(const Recording* r, Store& store)
   int64_t     at = uptime_ms() - (millis() - r->start_ms);
   {
     Lock lock;
-    if ( target->session.mode == Mode::Stopped )
+    if ( !target->session.hears() )
     {
       return;
     }
@@ -111,7 +112,7 @@ static void handle(const Recording* r, Store& store)
       message = target->last_shot_message(at / 1000.0);
       recording = recording_json(r->changes, n, order, target->now_ms(at));
     }
-    measure_tag(target->session.tag());       // a full magazine stops the target
+    measure_tag(target->session.tag());       // a full magazine stops the target, and the turn may be over
   }
   shown_ms = millis();
   if ( !message.empty() )
@@ -152,6 +153,7 @@ void app_run()
   net_begin(target->settings);
   http_begin();
   fet_link_begin();
+  link_begin();
   measure_begin(FIRST_PIN, LOOSE_PINS);
   measure_tag(target->session.tag());
 #ifdef PLAYBACK
@@ -172,7 +174,7 @@ void app_run()
     fet_link_poll();
     {
       Lock lock;
-      target->tick(uptime_ms(), measure_stuck());
+      target->tick(uptime_ms(), measure_stuck(), measure_armed());
       measure_tag(target->session.tag());
       if ( target->take_network_change() )
       {

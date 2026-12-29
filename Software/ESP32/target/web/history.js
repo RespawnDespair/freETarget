@@ -1,5 +1,4 @@
 // Finished cards: newest first, and one of them large, to look at or to save as a picture.
-import { act, ask } from './api.js';
 import { createCardView, drawCard } from './card_view.js';
 import { loadPhoto, openImage } from './photos.js';
 import { evaluate } from './scoring.js';
@@ -62,11 +61,11 @@ export function showHistory(app, main) {
 
   async function load() {
     let cards;
-    try { cards = await ask(`/api/history?before=${oldest}&limit=${PAGE}`, { patience: 8000 }); } catch { toast(t('error_connection')); more.hidden = false; return; }
+    try { cards = await app.ask(`/api/history?before=${oldest}&limit=${PAGE}`, { patience: 8000 }); } catch { toast(t('error_connection')); more.hidden = false; return; }
     for (const c of cards.filter((x) => x.card)) {
       const r = score(c);
       const item = h('li', {}, h('button', { type: 'button', onclick: () => open(app, c, async () => {
-        const error = await act('history_delete', { id: c.id });
+        const error = await app.send('history_delete', { id: c.id });
         if (error) toast(t('error_' + error));
         else { item.remove(); empty.hidden = list.childElementCount > 0; }
       }) }, h('span', { class: 'who' }, h('strong', {}, c.shooter || app.cardName(c.card)), h('small', { lang: lang() }, date(c.started)), h('small', {}, [c.shooter && app.cardName(c.card), c.weapon?.name, shotCount(r.fired)].filter(Boolean).join(' · '))),

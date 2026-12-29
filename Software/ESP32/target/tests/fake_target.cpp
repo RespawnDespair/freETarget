@@ -55,6 +55,28 @@ int main(int argc, char** argv)
       in >> id;
       for (unsigned char c : t.photo(id)) std::cout << "0123456789abcdef"[c >> 4] << "0123456789abcdef"[c & 15];
     }
+    else if ( what == "linked" )  std::cout << t.linked(line.substr(7), up);                    // a report of the second target
+    else if ( what == "report" )                  // report <own address>: what this one tells its leader, after its uptime. Empty: it has none
+    {
+      std::string address;
+      in >> address;
+      if ( t.link.follows() ) std::cout << up << ' ' << t.link.ask(t.settings.name_text, address);
+    }
+    else if ( what == "answer" )                  // answer <address of the leader> <uptime when asked> <json>
+    {
+      std::string leader, json;
+      int64_t     sent = 0;
+      in >> leader >> sent;
+      std::getline(in, json);
+      t.link_answer(json, leader, sent, up);
+    }
+    else if ( what == "allows" )
+    {
+      std::string origin;
+      in >> origin;
+      std::cout << (t.link.allows(origin) ? "yes" : "");
+    }
+    else if ( what == "restart" ) std::cout << (t.take_network_change() ? "yes" : "");          // the board would
     else if ( what == "mics" )    std::cout << t.mics(0, 0, "none");
     else if ( what == "shot" )    // shot <outcome 1-4> <reason> <x> <y> <mask of microphones that heard it>
     {

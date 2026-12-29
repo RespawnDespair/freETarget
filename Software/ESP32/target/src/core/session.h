@@ -54,6 +54,7 @@ class Session
 public:
   uint32_t rev = 1;             // rises with every change
   Mode     mode = Mode::Ready;
+  bool     waiting = false;     // the target next to it has the turn: Ready, but not listening. Not stored
   uint16_t active = 1;
   uint16_t proposed = 0;        // next shooter after a full magazine, 0 if none
   uint16_t magazine = 0;        // 0: off
@@ -69,6 +70,9 @@ public:
   // The tag at the first edge of a sound tells whether it belongs to the present shooter, card and mode.
   uint8_t tag() const { return tag_; }
   bool add(const Verdict& v, uint8_t tag, int64_t at_ms);
+
+  void wait(bool on);
+  bool hears() const { return (mode == Mode::Testing) || ((mode == Mode::Ready) && !waiting); }
 
   Error start();
   Error stop();

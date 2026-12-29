@@ -74,7 +74,8 @@ export function shotList(result, onTap) {
   }));
 }
 
-export function showShoot(app, main) {
+// beside: one of two targets on the page, that has one Stop for both.
+export function showShoot(app, main, beside = false) {
   let me, result, said = '';
   const zoomOut = button(t('zoom_out'), () => view.whole(), { class: 'whole', hidden: true });
   const view = createCardView({ onTap: (shot) => shotDialog(app, me, shot), onZoom: (z) => { zoomOut.hidden = !z; } });
@@ -113,7 +114,7 @@ export function showShoot(app, main) {
     fill(score, last
       ? [h('p', {}, h('span', {}, t('last_shot')), h('strong', { class: last.counted ? 'last' : 'last open' }, last.points == null ? '–' : last.points + (last.counted ? '' : '?'))),
         h('p', {}, h('span', {}, t('total')), h('strong', {}, result.total), h('small', {}, shotCount(result.fired)))]
-      : h('p', { class: 'hint' }, t('no_shots'), s.mode === 'ready' ? `. ${t('ready_hint')}` : ''));
+      : h('p', { class: 'hint' }, t('no_shots'), app.connected && s.mode === 'ready' && (s.link?.phase ?? 'listen') === 'listen' ? `. ${t('ready_hint')}` : ''));
     const say = last ? t('said_shot', { n: last.n, what: describe(last) }) : '';
     if (say !== said) voice.textContent = said = say;
 
@@ -121,7 +122,7 @@ export function showShoot(app, main) {
 
     const next = s.shooters.find((x) => x.id === s.proposed), begun = result.fired > 0;
     const renew = (cls) => button(t('new_card'), () => chooseCard(app), { class: cls });
-    if (s.mode === 'ready') fill(bar, button(t('stop'), () => app.act('stop'), { class: 'stop' }), renew(''));
+    if (s.mode === 'ready') fill(bar, !beside && button(t('stop'), () => app.act('stop'), { class: 'stop' }), renew(''));
     else if (s.mode === 'testing') fill(bar, button(t('stop_test'), () => app.act('stop'), { class: 'main' }));
     else if (s.card_full && !next) fill(bar, h('p', {}, t('card_full')), renew('main'));
     else if (next) {

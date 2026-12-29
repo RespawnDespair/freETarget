@@ -222,6 +222,44 @@ Asked by Jelle after using the page: the calibre belongs to the weapon, and ever
 - Not chosen: only a weapon per shooter in Settings. Every shooting day would then start with a walk along the tabs.
 - Targets from before this change: the old calibre setting becomes the first weapon, used by everyone.
 
+### Two targets side by side
+
+Asked by Jelle and his wife: they shoot next to each other and want both targets on one tablet, also in the field without WiFi.
+First side by side; a match (start together, a winner) comes later on top of this. Approved by Jelle in the conversation, 29 December 2026.
+
+**Approaches**
+
+| | For | Against |
+|---|---|---|
+| **1. One target leads** (chosen) | Nothing extra to carry; every target keeps measuring and storing by itself | The picture is gone while the leader is off |
+| 2. A travel router, or the hotspot of a phone | Technically the simplest | One more thing to bring and to power |
+| 3. One computer for two frames | One ESP32 less | Long microphone cables; the targets no longer work apart |
+
+The official firmware chains targets with a cable (token ring, one master) and leaves the thinking to a laptop. Ours think for themselves, so they only have to find each other.
+
+- **Linking** is done once, on the second target: Settings, Target, Second target: the name and password of the first one. It restarts and joins the hotspot of the first,
+  which is called the leader. The two need different names; the page proposes one. In a `--home` build both are on the home network and the second finds the first by its name.
+- **The page** comes from the leader and talks to both targets directly. On a tablet the cards stand side by side; on a phone two buttons choose which one you see.
+  Each target keeps its own shooters, weapons, card types and history. History, Settings and New session have a switch at the top: which target.
+- **Only one listens** (idea of Jelle). Shots at the neighbour would otherwise make a target deaf for 0.8 to 1.9 s, and by calculation the bang of a rifle 8 m away looks like a
+  hit near the centre. After each shot the turn goes to the other target, as soon as it has been quiet and at least 1.3 s later, so that people see the green. Shots per turn is a setting, 1 by default.
+- A sound without a position ends the turn too: it was fired. Was it a door, then a tap gives the turn back.
+- **Lights:** white: listening. Green: shot registered, until the turn has passed. Red: not listening, for whatever reason, so also after a sound without a position.
+  Until the light ring is driven (stage 3) these colours are only on the page.
+- **Red is not safe.** It says that this target does not listen, never that nobody shoots. "Stop both" on the page does not replace agreeing it with each other.
+
+**Never two at once.** The second target reports to the leader four times a second, and the answer says whose turn it is, with a number that rises at every change.
+
+- The second target listens only while the last answer that gave it the turn is less than 3 s old, counted from the moment it asked.
+- The leader takes the turn back only when the second has said that it finished that turn or saw a later number, or after 5 s without a report.
+- The second lost the leader: it is red, keeps its shots, and tries again. After 15 s it also opens its own hotspot, so it can be unlinked there.
+- The leader lost the second: it can shoot on alone. If the second had the turn, a tap takes it back.
+- A restart of either: the leader starts with the turn. Nothing about turns is written to flash.
+- One second target at most; a third gets a refusal.
+- Known limit: a leader that restarts during the turn of the second begins with the turn itself, so both may listen until the permission of the second ends, about 2 s.
+
+The second target lets a page from the leader's address or from `target.local` read its answers, and no other page.
+
 ### Shooters
 
 - A list of names, kept on the target. Add, rename or remove them on the page. With one shooter only the name is shown (asked by Jelle after seeing the page); without a name, nothing.
@@ -376,7 +414,7 @@ Behaviour is fixed in `design-box.md` of the housing project; the housing itself
 - Pins: motor 10 to 13, light 16, feed button 17, screen 8 (SDA) and 9 (SCL). Avoid 0, 3, 19, 20, 35 to 37, 43 to 46 and 48.
 - White: ready. Green: shot registered, until the paper has moved. Red: starting, fault, or stopped on the page.
 - White only while the target really listens. After a shot it is deaf for 0.8 s (at most 1.9 s measured), so green lasts at least that long.
-  Open, to be decided by Jelle: the colour after a sound without a position. Proposal: red until it listens again.
+  After a sound without a position: red until it listens again (decided by Jelle, 29 December 2026).
 - Screen: WiFi name, address, ready or not, number of shots.
 - 10 mm of paper is 752 motor steps in about 1.5 s (calculated, 24 teeth on the roller and 13 on the motor; the direction is not tried yet); coils off afterwards. Light limited to 1 A.
 - No change of light, screen or motor between the first edge of a shot and the end of its recording. The target is deaf while the motor runs.

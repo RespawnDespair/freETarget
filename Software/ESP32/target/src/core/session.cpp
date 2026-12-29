@@ -77,7 +77,7 @@ uint16_t Session::next_shooter() const
 
 bool Session::add(const Verdict& v, uint8_t tag, int64_t at_ms)
 {
-  if ( (mode != Mode::Ready) || (tag != tag_) || (v.outcome == Outcome::Ignored) )
+  if ( (mode != Mode::Ready) || waiting || (tag != tag_) || (v.outcome == Outcome::Ignored) )
   {
     return false;
   }
@@ -102,6 +102,16 @@ bool Session::add(const Verdict& v, uint8_t tag, int64_t at_ms)
     begin(Mode::Stopped);
   }
   return true;
+}
+
+void Session::wait(bool on)
+{
+  if ( on != waiting )
+  {
+    waiting = on;
+    tag_++;                                  // a sound that is being recorded belongs to the other turn
+    rev++;
+  }
 }
 
 Error Session::start()

@@ -34,7 +34,7 @@ static std::string letters(uint8_t mask)
 }
 
 Target::Target(Store& store, std::vector<CardFile> cards, uint32_t first_rev)
-  : store_(store), cards_(std::move(cards)), own_rev_(first_rev), cards_rev_(first_rev)
+  : link(first_rev), store_(store), cards_(std::move(cards)), own_rev_(first_rev), cards_rev_(first_rev)
 {
 }
 
@@ -77,6 +77,12 @@ void Target::load()
     }
     save_session();                           // before the settings are written again, without it
   }
+  link.shots = settings.turn_shots;
+  if ( !settings.link_to.empty() )
+  {
+    link.follow(settings.link_to);
+  }
+  obey_link();
   for (Shooter& p : session.shooters)          // times counted from an earlier start mean nothing now
   {
     p.card.started_ms = std::max<int64_t>(p.card.started_ms, 0);
@@ -145,6 +151,21 @@ bool Target::save_settings()
   bool ok = store_.save_text("settings.json", settings.json(true));
   storage_failed_ = !ok;
   return ok;
+}
+
+void Target::settings_changed(const Settings& before)
+{
+  bool link_change = (before.link_to != settings.link_to) || (before.link_pwd != settings.link_pwd);
+  network_changed_ = network_changed_ || link_change || (before.name_text != settings.name_text) || (before.wifi_pwd != settings.wifi_pwd);
+  if ( link_change )
+  {
+    link.follow(settings.link_to);
+    obey_link();
+  }
+  if ( !link.follows() )
+  {
+    link.shots = settings.turn_shots;
+  }
 }
 
 std::string Target::own_cards() const
@@ -430,10 +451,15 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
       serializeJson(p.value(), value);
       good = good && ((p.key() == "do") || fresh.set(p.key().c_str(), value));
     }
-    if ( good )
+    if ( good && (fresh.link_to == fresh.name_text) )
     {
-      network_changed_ = network_changed_ || (fresh.name_text != settings.name_text) || (fresh.wifi_pwd != settings.wifi_pwd);
+      error = "same_name";                    // the two could not be told apart
+    }
+    else if ( good )
+    {
+      Settings before = settings;
       settings = fresh;
+      settings_changed(before);
       error = save_settings() ? nullptr : "storage";
     }
     else
@@ -472,6 +498,15 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
       error = "bad_value";
     }
   }
+  else if ( (what == "turn") && d["mine"].is<bool>() )
+  {
+    error = link.give(d["mine"]) ? nullptr : "not_linked";
+    obey_link();
+  }
+  else if ( what == "unlink" )
+  {
+    error = link.forget() ? nullptr : "still_linked";
+  }
   else if ( what == "history_delete" )
   {
     error = store_.history_delete(d["id"] | 0u) ? nullptr : "unknown_card";
@@ -498,7 +533,7 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
   {
     error = text(e);
   }
-  const char* const saved_already[] = {"new_card", "shooter_remove", "session", "card_add", "card_edit", "card_remove", "photo_remove", "set", "margins", "history_delete", "time", "start", "stop", "test"};
+  const char* const saved_already[] = {"new_card", "shooter_remove", "session", "card_add", "card_edit", "card_remove", "photo_remove", "set", "margins", "history_delete", "time", "start", "stop", "test", "turn", "unlink"};
   if ( !error && std::none_of(std::begin(saved_already), std::end(saved_already), [&](const char* s) { return what == s; }) )
   {
     error = save_session() ? nullptr : "storage";
@@ -529,6 +564,10 @@ bool Target::sound(const Verdict& v, uint8_t tag, int64_t uptime_ms)
     test_sounds_++;
     return false;
   }
+  if ( session.waiting || !link.open_at(uptime_ms) )
+  {
+    return false;
+  }
   watch_.add(v);
   sounds_++;
   uint16_t who = session.active;
@@ -542,14 +581,31 @@ bool Target::sound(const Verdict& v, uint8_t tag, int64_t uptime_ms)
   {
     card.started_ms = at;
   }
+  link.shot(v.outcome != Outcome::None, uptime_ms);
+  obey_link();
   last_ = v;
   last_n_ = card.shots.back().n;
   save_session();
   return true;
 }
 
-void Target::tick(int64_t uptime_ms, uint8_t stuck_pins)
+std::string Target::linked(const std::string& report, int64_t uptime_ms)
 {
+  std::string answer = link.report(report, settings.name_text, uptime_ms);
+  obey_link();
+  return answer;
+}
+
+void Target::link_answer(const std::string& answer, const std::string& leader, int64_t sent_ms, int64_t uptime_ms)
+{
+  link.answer(answer, leader, sent_ms, uptime_ms);
+  obey_link();
+}
+
+void Target::tick(int64_t uptime_ms, uint8_t stuck_pins, bool quiet)
+{
+  link.tick(uptime_ms, quiet);
+  obey_link();
   if ( (session.mode == Mode::Testing) && (uptime_ms - test_since_ >= TEST_MS) )
   {
     session.stop();
@@ -565,11 +621,11 @@ void Target::tick(int64_t uptime_ms, uint8_t stuck_pins)
 
 std::string Target::fet(const std::string& message)
 {
-  std::string name = settings.name_text, password = settings.wifi_pwd;
+  Settings before = settings;
   Reply r = fet_handle(message, settings);
   if ( r.changed )
   {
-    network_changed_ = network_changed_ || (name != settings.name_text) || (password != settings.wifi_pwd);
+    settings_changed(before);
     save_settings();
   }
   return r.text;
@@ -614,7 +670,7 @@ std::string Target::state() const
   d["version"] = FIRMWARE_VERSION;
   std::string out = print(d);                  // the long parts by hand: ArduinoJson drops a string above 64 KB without a word
   out.pop_back();
-  return out + ",\"margins\":" + margins_ + ",\"weapons\":" + weapons_json(session) + ",\"shooters\":" + shooters_json(session) + "}";
+  return out + ",\"link\":" + link.json() + ",\"margins\":" + margins_ + ",\"weapons\":" + weapons_json(session) + ",\"shooters\":" + shooters_json(session) + "}";
 }
 
 std::string Target::history(uint32_t before, size_t limit)

@@ -139,6 +139,33 @@ Cards with several targets or with figures work in the drawing and the score, bu
 To build a card into the firmware, put its file in `web/cards`, its name, which is also its `id`, in
 `web/cards/index.json`, and run `python3 tools/build_web.py`, `tests/run.sh` and `./build.sh --upload`.
 
+## Two targets next to each other
+
+Two complete targets, each with its own ESP32, microphones and frame, can be shown on one tablet, also without any other WiFi.
+You shoot in turns: only one target listens at a time, because it would hear the shots at the other one too.
+
+1. Put the same firmware on both, and give them power.
+2. Choose which one leads. Join the WiFi of the **other** one, and open its page.
+3. Settings, Target, Second target, Let this target follow another. Fill in the name of the leader (what comes after `FET-` in its WiFi),
+   its password if it has one, and a different name for this target. Press Link. It restarts.
+4. Join the WiFi of the leader with your tablet and open the page as usual. Both cards are there. On a phone two buttons choose the card.
+
+| | |
+|---|---|
+| White | this target listens: shoot |
+| Green | your shot is counted; the turn passes when it is quiet, after 1.3 s at the earliest |
+| Red | this target does not listen: not your turn, stopped, no connection, or a sound without a position |
+
+- **Red does not mean safe.** Nor does Stop both. Agree with each other before anyone walks to the cards.
+- A shot fired while your target is red does not count there, and the other target may hear it.
+- A slammed door can end a turn as well. Give turn hands it back. Shots per turn is a setting of the leader.
+- Each target keeps its own shooters, weapons, card types and old cards. Copy a card type by saving it as a file. History and Settings have two
+  buttons at the top to choose the target.
+- No connection? No shots are lost. The second target stops listening within 3 seconds, and opens its own WiFi again after 15.
+  The leader can shoot on alone.
+- One rare exception to "only one listens": when the leader restarts during the turn of the second, both may listen for about 2 seconds.
+- Changing the name or password of the leader? Unlink first (Settings, Target), and link again afterwards.
+
 ## Existing freETarget programs
 
 The target understands the messages of freETarget over TCP port 1090 and over USB at 115200 baud: `?` for the settings,
@@ -151,6 +178,7 @@ The target understands the messages of freETarget over TCP port 1090 and over US
 | `tests/run.sh` | everything that needs no board: a C++ compiler, Python 3 and Node |
 | `node tests/fake_target.mjs` | the page without a board, on `http://localhost:8080`; add shots with `/fake/shot?x=10&y=-5` |
 | `node tests/page_test.mjs` | walks through the page in Chrome |
+| `node tests/duo_test.mjs` | the same for two linked targets on one page |
 | `tests/test_api.py --host <address>` | talks to a real target; not while someone is shooting |
 | `tools/play_recordings.py`, `tools/reset_test.py` | plays recorded shots on the board, after `./build.sh --playback --upload` |
 
@@ -175,6 +203,7 @@ listens to GPIO 10 to 13 instead of the microphones: put the ordinary firmware b
 | Keeping everything | 12 of 12 resets while the raw recording was being saved lost nothing. A reset while a card itself is written is only tested on a computer |
 | The page | in Chrome in two phone sizes; looked at and approved by Jelle |
 | **Not proven: shooting with this firmware** | no live pellet yet |
+| **Not proven: two real targets next to each other** | the turns are tested on a computer, also with lost and late messages; no second ESP32 has been tried |
 | **Not proven: its own hotspot** | all tests so far used a home network |
 | **Not proven: pulling the plug, other apps, the box** | |
 | Known limit | a pellet through the plastic edge of the card holder was once reported as a good hit, 2 cm off |

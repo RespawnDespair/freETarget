@@ -20,6 +20,7 @@ TEST(ranges)
     {"NAME_TEXT", "\"My-target_1\"", "\"with space\""}, {"NAME_TEXT", "\"A\"", "\"\""},
     {"NAME_TEXT", "\"12345678901234567890\"", "\"123456789012345678901\""},
     {"WIFI_PWD", "\"\"", "\"1234567\""}, {"WIFI_PWD", "\"12345678\"", "5"},
+    {"LINK_TO", "\"\"", "\"a b\""}, {"LINK_TO", "\"FIELD-1\"", "7"}, {"LINK_PWD", "\"12345678\"", "\"short\""}, {"TURN_SHOTS", "1", "0"}, {"TURN_SHOTS", "100", "1.5"},
     {"MIC_ORDER", "\"NESW\"", "\"NESN\""}, {"MIC_ORDER", "\"WSEN\"", "\"NES\""},
   };
   for (auto& c : cases)
@@ -48,6 +49,7 @@ TEST(round_trip)
 {
   Settings a, b;
   a.set("WIFI_PWD", "\"geheim\\\"123\""), a.set("X_OFFSET", "-1.7"), a.set("ROUND", "true"), a.set("MIC_ORDER", "\"NESW\"");
+  a.set("LINK_PWD", "\"geheimpje\""), a.set("LINK_TO", "\"ONE\"");
   CHECK(a.json(false).find("geheim") == std::string::npos);
   CHECK(b.parse(a.json(true)) && b.json(true) == a.json(true) && b.wifi_pwd == "geheim\"123");
   CHECK(!b.parse("broken"));

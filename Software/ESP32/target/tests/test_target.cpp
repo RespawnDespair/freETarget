@@ -510,4 +510,51 @@ TEST(recording)
   CHECK(json(recording_json(c, 3, "ENSW", 0))["time"] == "");
 }
 
+TEST(two_targets_take_turns)
+{
+  Folder f, g; Store sa(f.path), sb(g.path); Target a(sa, CARDS, 10), b(sb, CARDS, 20);
+  CHECK(state(a)["link"].isNull() && act(a, R"({"do":"turn","mine":false})") == "not_linked" && act(a, R"({"do":"unlink"})") == "still_linked");
+  CHECK(act(b, R"({"do":"set","LINK_TO":"TARGET"})") == "same_name" && !b.take_network_change());
+  CHECK(act(b, R"({"do":"set","LINK_TO":"TARGET","LINK_PWD":"geheim123","NAME_TEXT":"TWO"})") == "ok" && b.take_network_change());
+  CHECK(b.state().find("geheim123") == std::string::npos && state(b)["settings"]["LINK_TO"] == "TARGET");
+  int64_t now = 1000;
+  auto run = [&](int64_t ms) {
+    for (int64_t end = now + ms; now < end; now += 50)
+    {
+      a.tick(now, 0), b.tick(now, 0);
+      b.link_answer(a.linked(b.link.ask("TWO", "10.0.0.2"), now), "10.0.0.1", now, now);
+    }
+  };
+  run(500);
+  CHECK(!shoot(b, now) && b.session.shooters[0].card.shots.empty() && state(b)["link"]["role"] == "second" && state(b)["mode"] == "ready");
+  uint8_t  tag = a.session.tag();
+  uint32_t rev = a.rev();
+  CHECK(shoot(a, now) && a.rev() > rev && state(a)["link"]["phase"] == "hit" && !a.sound(hit(), tag, now) && !shoot(a, now));
+  run(2000);
+  CHECK(!shoot(a, now) && shoot(b, now) && b.session.shooters[0].card.shots.size() == 1);
+  run(2000);
+  CHECK(a.sound(heard(3), a.session.tag(), now) && state(a)["link"]["phase"] == "heard");
+  run(2000);
+  CHECK(!shoot(a, now) && act(a, R"({"do":"turn","mine":true})", now) == "ok");       // it was a door
+  run(500);
+  CHECK(shoot(a, now) && a.session.shooters[0].card.shots.size() == 3);
+
+  act(a, R"({"do":"set","TURN_SHOTS":2})", now), run(2000);
+  CHECK(shoot(b, now));
+  run(2000);
+  CHECK(shoot(b, now));
+  run(2000);
+  CHECK(!shoot(b, now) && !a.session.waiting);
+  act(b, R"({"do":"test"})", now);                                                    // the microphones can always be tested
+  b.sound(hit(), b.session.tag(), now);
+  CHECK(json(b.mics(0, 0, ""))["sounds"] == 1);
+
+  Target again(sb, CARDS, 30);
+  again.load();
+  CHECK(again.session.waiting && !shoot(again, 100));                                 // after a restart: not before the leader says so
+  CHECK(act(b, R"({"do":"set","LINK_TO":""})", now) == "ok" && b.take_network_change() && b.session.waiting);
+  run(200);
+  CHECK(state(a)["link"].isNull() && shoot(a, now));
+}
+
 RUN_TESTS()

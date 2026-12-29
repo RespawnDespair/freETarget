@@ -1,5 +1,4 @@
 // Making or changing a ring card: sizes in, and a picture that changes along.
-import { act } from './api.js';
 import { drawCard, svgNode } from './card_view.js';
 import { buildCard, layout, outside, partsOf, ringsBetween } from './make_card.js';
 import { loadPhoto, sendPhoto, toCanvas } from './photos.js';
@@ -34,11 +33,11 @@ export async function readCardFile(app, file) {
   if (typeof picture === 'string' && picture.startsWith('data:image/')) {
     let canvas = null;
     try { canvas = await toCanvas(picture, 900); } catch { /* the card is still good without it */ }
-    const sent = canvas ? await sendPhoto(canvas) : {};
+    const sent = canvas ? await sendPhoto(app, canvas) : {};
     if (sent.error) { toast(t('error_' + sent.error)); return; }
     if (sent.id) card.photo = sent.id;
   }
-  if (await app.act('card_add', { card })) toast(t('saved')); else if (card.photo) act('photo_remove', { id: card.photo });
+  if (await app.act('card_add', { card })) toast(t('saved')); else if (card.photo) app.send('photo_remove', { id: card.photo });
 }
 
 export function showCardEdit(app, main) {
@@ -157,7 +156,7 @@ export function showCardEdit(app, main) {
     if (!r.smaller) { say(t('card_smaller')); return; }
     const made = buildCard({ ...r.parts, name: parts && r.parts.name === parts.name ? card.name : r.parts.name });
     save.disabled = true;
-    const error = card ? await act('card_edit', { id: card.id, card: made }) : await act('card_add', { card: made });
+    const error = card ? await app.send('card_edit', { id: card.id, card: made }) : await app.send('card_add', { card: made });
     save.disabled = false;
     if (error) { say(t('error_' + error)); return; }
     toast(t('saved'));

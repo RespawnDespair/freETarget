@@ -1,6 +1,7 @@
 // The whole target without its hardware: what a button does, what the page sees, what is kept.
 // Every function that changes something has also saved it when it returns.
 #pragma once
+#include "link.h"
 #include "mic_watch.h"
 #include "settings.h"
 #include "store.h"
@@ -17,14 +18,17 @@ public:
 
   Session  session;
   Settings settings;
+  Link     link;                                                       // with the target next to this one
 
   std::string act(const std::string& request, int64_t uptime_ms);      // {"ok":true,"rev":N} or {"ok":false,"error":"..."}
   bool sound(const Verdict&, uint8_t tag, int64_t uptime_ms);          // true: it became a shot
-  void tick(int64_t uptime_ms, uint8_t stuck_pins);
+  void tick(int64_t uptime_ms, uint8_t stuck_pins, bool quiet = true);
+  std::string linked(const std::string& report, int64_t uptime_ms);    // the second target reports; returns the answer
+  void link_answer(const std::string& answer, const std::string& leader, int64_t sent_ms, int64_t uptime_ms);
   std::string fet(const std::string& message);
   std::string last_shot_message(double seconds) const;
 
-  uint32_t rev() const { return own_rev_ + session.rev; }
+  uint32_t rev() const { return own_rev_ + session.rev + link.rev; }
   std::string state() const;
   std::string own_cards() const;                                       // changes when "cards" in the state changes
   std::string add_photo(const std::string& jpeg);                      // {"ok":true,"id":N} or {"ok":false,"error":"..."}
@@ -34,7 +38,7 @@ public:
   std::string recording(uint32_t id);                                  // empty: gone
   std::string mics(uint8_t active_corners, uint32_t restarts, const std::string& last_reset) const;
   int64_t now_ms(int64_t uptime_ms) const;                             // before the time is known: minus the uptime
-  bool take_network_change();                                          // name or password changed since the last call
+  bool take_network_change();                                          // name, password or leader changed since the last call
 
 private:
   Store& store_;
@@ -54,6 +58,8 @@ private:
   void set_time(int64_t epoch_ms, int64_t uptime_ms);
   bool save_session();
   bool save_settings();
+  void settings_changed(const Settings& before);
+  void obey_link() { session.wait(!link.open()); }
   std::vector<uint32_t> photos_in_use() const;
   const char* change_own_cards(const std::string& what, const std::string& id, const std::string& card);
   const char* finish(Session& before, const std::vector<Shooter>& finished, int64_t now);

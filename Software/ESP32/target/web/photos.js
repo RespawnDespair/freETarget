@@ -3,6 +3,9 @@ import { h } from './ui.js';
 
 const LONGEST = 640, LARGEST = 60000;                                   // pixels, bytes
 const known = new Map(), busy = new Map();
+let places = [''];                                                      // of the targets: every target begins its numbers somewhere else
+
+export function photosFrom(bases) { places = bases; }
 
 const asText = (blob) => new Promise((done, fail) => { const r = new FileReader(); r.onload = () => done(r.result); r.onerror = fail; r.readAsDataURL(blob); });
 
@@ -11,10 +14,15 @@ export function loadPhoto(id) {
   if (known.has(id)) return Promise.resolve(known.get(id));
   if (!busy.has(id)) {
     busy.set(id, (async () => {
-      try {
-        const r = await fetch(`/api/photo?id=${id}`, { signal: AbortSignal.timeout(10000) });
-        if (r.ok) known.set(id, await asText(await r.blob())); else if (r.status === 404) known.set(id, null);
-      } catch { /* no connection: tried again next time */ }
+      let gone = 0;
+      for (const base of places) {
+        try {
+          const r = await fetch(`${base}/api/photo?id=${id}`, { signal: AbortSignal.timeout(10000) });
+          if (r.ok) { known.set(id, await asText(await r.blob())); break; }
+          if (r.status === 404) gone++;
+        } catch { /* no connection: tried again next time */ }
+      }
+      if (gone === places.length) known.set(id, null);
       busy.delete(id);
       return known.get(id) ?? null;
     })());
@@ -44,7 +52,7 @@ export function paint(image, width, height) {
 }
 
 // Makes a small JPEG and gives it to the target: { id } or { error }.
-export async function sendPhoto(canvas) {
+export async function sendPhoto(app, canvas) {
   const f = Math.min(1, LONGEST / Math.max(canvas.width, canvas.height)), small = paint(canvas, Math.round(canvas.width * f), Math.round(canvas.height * f));
   let blob;
   for (const quality of [0.75, 0.6, 0.45, 0.3]) {
@@ -52,7 +60,7 @@ export async function sendPhoto(canvas) {
     if (blob && blob.size <= LARGEST) break;
   }
   try {
-    const r = await fetch('/api/photo', { method: 'POST', body: blob, signal: AbortSignal.timeout(15000) }), answer = await r.json();
+    const r = await fetch(`${app.base}/api/photo`, { method: 'POST', body: blob, signal: AbortSignal.timeout(15000) }), answer = await r.json();
     if (!answer.ok) return { error: answer.error };
     known.set(answer.id, await asText(blob));
     return { id: answer.id };
