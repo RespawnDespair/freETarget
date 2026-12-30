@@ -11,6 +11,9 @@ import { editWeapon, weaponButton, weaponOf } from './weapons.js';
 const TEST_FRAME = { SENSOR: 260, Z_OFFSET: 13, OPENING: 130, ROUND: false, MIC_ORDER: 'ENSW' };
 const BOX = { SENSOR: 260, Z_OFFSET: 13, OPENING: 140, ROUND: false, MIC_ORDER: 'NESW' };
 
+const LINE_MM = 25;                            // as in settings.cpp: farther from half of SENSOR does not count
+const NO_LINES = { LINE: 0, LINE_N: 0, LINE_E: 0, LINE_S: 0, LINE_W: 0 };      // measured on one frame: gone with another
+
 const TABS = { shooters: () => t('shooters'), weapons: () => t('weapons'), cards: () => t('card_types'), target: () => t('title') };
 let tab = 'shooters';                          // stays the same when you come back from Align or the microphones
 
@@ -23,16 +26,18 @@ export function showSettings(app, main) {
   const draft = (key, value = '') => ({ value: drafts[key] ?? value, 'data-key': key, oninput: (e) => { drafts[key] = e.target.value; } });
 
   // A number that is saved when you leave the field. Not accepted: the old value comes back.
-  function numberField(label, value, save, note, key = label) {
-    const input = h('input', { inputmode: 'decimal', value: number(value, 2), 'data-key': key, autocomplete: 'off', onfocus: () => input.select(),
+  // Optional: 0 is shown as an empty field, and an empty field is saved as 0.
+  function numberField(label, value, save, note, key = label, optional = false) {
+    const shown = () => (optional && !value ? '' : number(value, 2));
+    const input = h('input', { inputmode: 'decimal', value: shown(), 'data-key': key, autocomplete: 'off', onfocus: () => input.select(),
       onchange: async () => {
-        const v = parse(input.value);
+        const v = optional && !input.value.trim() ? 0 : parse(input.value);
         if (Number.isFinite(v) ? await save(v) : (toast(t('error_bad_value')), false)) toast(t('saved'));
-        else input.value = number(value, 2);
+        else input.value = shown();
       } });
     return field(label, input, note);
   }
-  const setting = (key, label, note) => numberField(label, app.state.settings[key], (v) => app.act('set', { [key]: v }), note, key);
+  const setting = (key, label, note, optional) => numberField(label, app.state.settings[key], (v) => app.act('set', { [key]: v }), note, key, optional);
 
   function shooters() {
     const s = app.state, name = h('input', { ...draft('new'), maxlength: 24, 'aria-label': t('name'), placeholder: t('name'), autocomplete: 'off' });
@@ -120,14 +125,29 @@ export function showSettings(app, main) {
   }
 
   function frame() {
-    const s = app.state.settings, use = (values) => async () => { if (await app.act('set', values)) toast(t('saved')); };
-    const same = (f) => Object.entries(f).every(([k, v]) => s[k] === v);
+    const s = app.state.settings, same = (f) => Object.entries(f).every(([k, v]) => s[k] === v), measured = Object.keys(NO_LINES).some((k) => s[k] > 0);
+    const use = (values) => () => {
+      const send = async () => { if (await app.act('set', same(values) ? values : { ...values, ...NO_LINES })) toast(t('saved')); };
+      if (measured && !same(values)) confirm(t('other_frame_sure'), t('other_frame'), send); else send();
+    };
     const order = h('input', { value: s.MIC_ORDER, maxlength: 4, autocapitalize: 'characters', autocomplete: 'off', 'data-key': 'order',
       onchange: async () => { if (await app.act('set', { MIC_ORDER: order.value.trim().toUpperCase() })) toast(t('saved')); else order.value = s.MIC_ORDER; } });
     return section(t('frame'), hint(t('frame_hint')),
       h('div', { class: 'row' }, button(t('test_frame'), use(TEST_FRAME), { 'aria-pressed': String(same(TEST_FRAME)) }), button(t('box'), use(BOX), { 'aria-pressed': String(same(BOX)) })),
       setting('SENSOR', t('sensor')), setting('Z_OFFSET', t('depth')), setting('OPENING', t('opening')),
-      h('label', { class: 'check wide' }, h('input', { type: 'checkbox', checked: s.ROUND, 'data-key': 'round', onchange: (e) => app.act('set', { ROUND: e.target.checked }) }), t('round')), field(t('order'), order));
+      h('label', { class: 'check wide' }, h('input', { type: 'checkbox', checked: s.ROUND, 'data-key': 'round', onchange: (e) => app.act('set', { ROUND: e.target.checked }) }), t('round')), field(t('order'), order), ...lines(measured));
+  }
+
+  // How far each microphone really is from the centre: measured from its front to a line on the frame.
+  function lines(measured) {
+    const s = app.state.settings, corners = { N: t('corner_N'), E: t('corner_E'), W: t('corner_W'), S: t('corner_S') };      // as seen from the front
+    const place = (c) => {                                          // the same rule as Settings::frame()
+      const half = s.SENSOR / 2, mm = s.LINE - s['LINE_' + c];
+      return t('from_centre', { mm: number(s.LINE > 0 && s['LINE_' + c] > 0 && Math.abs(mm - half) <= LINE_MM ? mm : half) });
+    };
+    return [h('h3', {}, t('lines')), hint(t('lines_hint')), setting('LINE', t('line'), t('line_hint'), true),
+      measured && h('div', { class: 'grid' }, Object.entries(corners).map(([c, name]) => setting('LINE_' + c, `${c}, ${name.toLowerCase()} (mm)`, place(c), true))),
+      measured && hint(t('lines_after'))];
   }
 
   function draw() {

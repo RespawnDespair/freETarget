@@ -13,6 +13,7 @@ struct Frame
   float z_mm;           // card to microphone plane
   float opening_mm;     // full width, or diameter if round
   bool  round;
+  float mic_mm[4] = {0, 0, 0, 0};       // N E S W: own distance from the centre; 0: half of sensor_mm
 };
 
 enum class Outcome : uint8_t { Ignored, Hit, Corrected, Uncertain, None };

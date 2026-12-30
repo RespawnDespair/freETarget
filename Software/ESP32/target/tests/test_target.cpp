@@ -333,6 +333,22 @@ TEST(set_is_all_or_nothing)
   CHECK(act(t, R"({"do":"set"})") == "bad_value");
 }
 
+TEST(measured_microphones)
+{
+  Folder f; Store st(f.path); Target t(st, CARDS, 1);
+  CHECK(act(t, R"({"do":"set","LINE":150})") == "ok" && act(t, R"({"do":"set","LINE_W":22})") == "ok");
+  CHECK(t.settings.frame().mic_mm[3] == 128 && t.settings.frame().mic_mm[0] == 0);
+  CHECK(act(t, R"({"do":"set","LINE_N":2.2,"X_OFFSET":1})") == "ok" && act(t, R"({"do":"set","LINE_N":81})") == "bad_line");
+  CHECK(act(t, R"({"do":"set","SENSOR":400})") == "bad_line" && act(t, R"({"do":"set","LINE":200})") == "bad_line");
+  CHECK(t.settings.to_line[0] == 2.2 && t.settings.sensor == 260 && t.settings.line == 150);
+  Target again(st, CARDS, 2);
+  again.load();
+  CHECK(again.settings.line == 150 && again.settings.to_line[3] == 22);
+  again.settings.set("LINE_N", "81");                                       // an app stored nonsense: the rest still works
+  CHECK(act(again, R"({"do":"set","TEMPERATURE":7})") == "ok" && again.settings.frame().mic_mm[0] == 0);
+  CHECK(act(again, R"({"do":"set","LINE":0,"LINE_N":0,"LINE_W":0,"SENSOR":300})") == "ok" && again.settings.frame().mic_mm[3] == 0);
+}
+
 TEST(bad_requests)
 {
   Folder f; Store st(f.path); Target t(st, CARDS, 1);

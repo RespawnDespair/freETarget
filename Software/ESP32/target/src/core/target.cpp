@@ -471,6 +471,10 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
     {
       error = "same_name";                    // the two could not be told apart
     }
+    else if ( good && !fresh.lines_fit() && !fresh.same_lines(settings) )
+    {
+      error = "bad_line";
+    }
     else if ( good )
     {
       Settings before = settings;

@@ -36,6 +36,7 @@ int main(int argc, char** argv)
       std::cout << (rev == t.rev() ? "" : t.state());
     }
     else if ( what == "act" )     std::cout << t.act(line.substr(4), up);
+    else if ( what == "fet" )     std::cout << t.fet(line.substr(4));      // a message of an existing app
     else if ( what == "history" )
     {
       uint32_t before = 0, limit = 20;

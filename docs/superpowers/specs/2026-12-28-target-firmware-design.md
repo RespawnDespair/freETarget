@@ -359,10 +359,17 @@ targets; stage 1 only draws and scores rings.
 | Temperature in degrees C | `TEMPERATURE` | 20 |
 | Correction right / up in mm | `X_OFFSET`, `Y_OFFSET` | 0 |
 | *Frame:* microphone distance, depth, opening, corner order | `SENSOR`, `Z_OFFSET`, own, `MIC_ORDER` | test frame |
+| *Frame:* measuring lines to the centre; front of each microphone to its line | own: `LINE`; `LINE_N`, `LINE_E`, `LINE_S`, `LINE_W` | 0: no lines, not measured |
 
 Four tabs (asked by Jelle): **Shooters**, **Weapons**, **Card types** (every card with a picture, and where its print is on the paper) and
 **Target** (once: microphones, align, frame, WiFi). The language is a button at the top. Temperature and shots per turn belong to the session.
 The frame has a button for "test frame" and one for "box".
+
+**Measured per microphone** (asked by Jelle). The legs of a bent KY-037 differ, so each microphone has its own distance from the centre. The frame gets a line per corner,
+all equally far from the centre and farther out than the microphones; the distance of a microphone is `LINE` minus what was measured from its front. The numbers belong to
+corners, not to inputs. A microphone that was not measured keeps half of `SENSOR`. The page refuses a distance more than 25 mm from that; an app can store settings one by one,
+so the calculation also ignores such a value. Choosing another frame clears the five numbers, after a question. `X_OFFSET` and `Y_OFFSET` stay, with the advice to align again.
+The box has no lines yet: its button will set `LINE` once they are drawn.
 
 **Aligning.** The test frame showed a constant shift of about 1.7 mm to the right. The off-centre print explains 1.25 mm of it. To remove what is left: shoot at least five
 shots, press Align, and drag all dots together until they cover the holes in your card. The page saves the shift.

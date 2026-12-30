@@ -57,6 +57,20 @@ button in Settings, Target; for another one, fill in your own sizes.
 
 Only the test frame has been shot at; the sizes of the box come from its drawing. Errors in these sizes become errors on the card, so measure your own frame.
 
+### Measured per microphone
+
+No two microphones sit equally far from the centre: the legs of a bent KY-037 differ, for example. One microphone 1 mm nearer
+than the target thinks shifts a shot by about 0.5 mm (calculated). If your frame has a measuring line at every corner, you can tell the target:
+
+1. All four lines are equally far from the centre, and farther out than the microphones. Fill in that distance in Settings, Target, under Frame.
+2. Measure from the front of each microphone to its line, and fill in the four numbers. N is top left, E top right, S bottom right, W bottom left,
+   seen from the front. This does not depend on the corner order of the inputs.
+3. The page shows the distance each microphone now counts with. More than 25 mm from half of the microphone distance is refused.
+4. Start a new card and align again: the old correction may have made up for the same difference.
+
+A field left empty means not measured; that microphone keeps half of the distance to the one opposite. Choosing another frame clears the measurements.
+Not shot at yet: so far this is proven by calculation only.
+
 ## Tuning the microphones
 
 This matters more than anything else. Too sensitive, and a microphone reacts to the bang of the rifle.

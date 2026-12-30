@@ -44,6 +44,27 @@ try {
     await a.run(`(() => { const i = document.querySelector('[data-key="new"]'); i.focus(); i.value = 'Jan "Piet" <b>é😀'; i.form.requestSubmit(); })()`);
     await a.until(`document.querySelector('[data-key="name2"]')?.value === 'Jan "Piet" <b>é😀'`);
     await a.tap('Target'); await a.picture('settings-target', true); await a.type('SENSOR', '5'); await a.text('does not accept'); assert.equal(await a.run(`document.querySelector('[data-key="SENSOR"]').value`), '260');
+    const lines = async () => { const s = (await state()).settings; return ['LINE', 'LINE_N', 'LINE_E', 'LINE_S', 'LINE_W'].map((k) => s[k]); };
+    const value = (key) => a.run(`document.querySelector('[data-key="${key}"]')?.value ?? null`), frame = (name) => a.run(`[...document.querySelectorAll('button')].find((b) => b.innerText === '${name}').click()`);
+    const chosen = (name) => a.run(`[...document.querySelectorAll('button')].find((b) => b.innerText === '${name}').getAttribute('aria-pressed')`);
+    assert.deepEqual([await value('LINE'), await value('LINE_N')], ['', null]);                                 // no lines: nothing more to fill in
+    await a.type('LINE', '150'); await a.until(`document.querySelector('[data-key="LINE_W"]')?.value === ''`);
+    for (const [c, mm] of [['N', '21'], ['E', '22,5'], ['S', '23'], ['W', '24']]) await a.type('LINE_' + c, mm);
+    await a.text('Counts as 127.5 mm from the centre'); assert.deepEqual(await lines(), [150, 21, 22.5, 23, 24]);
+    await a.type('LINE_W', '81'); await a.text('more than 25 mm from where it belongs'); assert.equal(await value('LINE_W'), '24');
+    await a.type('LINE_W', ''); await a.text('Counts as 130 mm from the centre'); assert.deepEqual([(await lines())[4], await value('LINE_W')], [0, '']);
+    await a.picture('settings-lines', true);
+    assert.equal(await chosen('Test frame'), 'true'); await frame('Test frame'); await sleep(200); assert.deepEqual(await lines(), [150, 21, 22.5, 23, 0]);      // the same frame: they stay
+    await frame('Box'); await a.text('also clears what you measured'); await a.tap('Cancel'); assert.deepEqual(await lines(), [150, 21, 22.5, 23, 0]);
+    await frame('Box'); await a.run(`document.querySelector('dialog .danger').click()`); await a.until(`!document.querySelector('[data-key="LINE_N"]')`); assert.deepEqual(await lines(), [0, 0, 0, 0, 0]);
+    await frame('Test frame'); await a.until(`document.querySelector('[data-key="order"]').value === 'ENSW'`);
+    const field = (key) => a.until(`!!document.querySelector('[data-key="${key}"]')`, key), counts = (c) => a.run(`document.querySelector('[data-key="LINE_${c}"]').closest('label').querySelector('small').innerText`);
+    await a.type('LINE', '150'); await field('LINE_N'); await a.type('LINE_N', '21'); await a.type('LINE_E', '22');       // then another frame, by hand: what was measured can still be cleared
+    await a.type('LINE', ''); await sleep(700); await field('LINE_N'); assert.match(await counts('N'), /as 130 mm/); await a.type('SENSOR', '340'); await a.type('LINE', '220'); await a.text('Check the distance of the lines');
+    await a.type('LINE_N', ''); await a.type('LINE_E', ''); await a.until(`!document.querySelector('[data-key="LINE_N"]')`); await a.type('LINE', '220'); await field('LINE_N'); assert.match(await counts('N'), /as 170 mm/);
+    await a.type('LINE', ''); await a.type('SENSOR', '260'); await a.type('LINE', '150'); await field('LINE_W');
+    await target.ask('fet {"LINE_W":81}'); await a.until(`document.querySelector('[data-key="LINE_W"]').value === '81'`); assert.match(await counts('W'), /as 130 mm/);      // stored by an app: not used, and the page says so
+    await a.type('LINE_W', ''); await a.type('LINE', ''); assert.deepEqual(await lines(), [0, 0, 0, 0, 0]);
     await a.type('X_OFFSET', '-1,5'); assert.equal((await state()).settings.X_OFFSET, -1.5);
     await a.run(`document.querySelector('[data-key="Z_OFFSET"]').focus()`); await a.send('Input.insertText', { text: '12,5' }); await a.tap('Card types');      // typed, then straight to another tab
     await a.until(`!!document.querySelector('[data-key="sideleft"]')`); await sleep(150); assert.equal((await state()).settings.Z_OFFSET, 12.5);

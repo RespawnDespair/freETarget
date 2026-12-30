@@ -12,10 +12,12 @@ static const Frame BOX{300, 13, 140, true};
 // Changes as four clean sounds of 20 pulses would give them, for a pellet at (x, y).
 static std::vector<Change> shot_at(double x, double y, const Frame& f, double temp_c)
 {
-  double a = f.sensor_mm / 2 / std::sqrt(2.0), c = (331.3 + 0.606 * temp_c) / 1000;
-  double mx[4] = {-a, a, a, -a}, my[4] = {a, a, -a, -a}, t[4], first = 1e9;
+  double c = (331.3 + 0.606 * temp_c) / 1000;
+  double mx[4] = {-1, 1, 1, -1}, my[4] = {1, 1, -1, -1}, t[4], first = 1e9;
   for (int i = 0; i != 4; i++)
   {
+    double a = (f.mic_mm[i] ? f.mic_mm[i] : f.sensor_mm / 2) / std::sqrt(2.0);
+    mx[i] *= a, my[i] *= a;
     t[i] = std::sqrt((x - mx[i]) * (x - mx[i]) + (y - my[i]) * (y - my[i]) + f.z_mm * f.z_mm) / c;
     first = std::fmin(first, t[i]);
   }
@@ -122,6 +124,42 @@ TEST(box_geometry)
   CHECK(v.first == 0x0F);
   CHECK(v.early_mic == -1);
   CHECK(v.pulses[0] == 20);
+}
+
+TEST(own_distance_per_microphone)
+{
+  Frame real = TEST_FRAME;
+  float mm[4] = {127, 131, 129, 124.5};                         // four different ones: a swap of two corners would show
+  std::copy(mm, mm + 4, real.mic_mm);
+  for (auto [x, y] : {std::pair{0.0, 0.0}, {-20.0, 30.0}, {45.0, -40.0}})
+  {
+    auto c = shot_at(x, y, real, 6);
+    Verdict known = judge(c.data(), c.size(), 0, real, 6), unknown = judge(c.data(), c.size(), 0, TEST_FRAME, 6);
+    CHECK(known.outcome == Outcome::Hit);
+    CHECK_NEAR(known.x, x, 0.1);
+    CHECK_NEAR(known.y, y, 0.1);
+    CHECK_NEAR(known.residual, 0, 0.1);
+    CHECK(std::hypot(unknown.x - x, unknown.y - y) > 1);        // the same recording without the measurements
+    for (int i = 0; i != 4; i++)
+    {
+      Frame swapped = real;
+      std::swap(swapped.mic_mm[i], swapped.mic_mm[(i + 1) % 4]);
+      Verdict v = judge(c.data(), c.size(), 0, swapped, 6);
+      CHECK(std::hypot(v.x - x, v.y - y) > 0.5 || v.residual > 0.5);
+    }
+  }
+}
+
+TEST(one_microphone_measured)
+{
+  Frame real = TEST_FRAME;
+  real.mic_mm[2] = 126;
+  auto c = shot_at(10, 5, real, 6);
+  Verdict v = judge(c.data(), c.size(), 0, real, 6);
+  CHECK_NEAR(v.x, 10, 0.1);
+  CHECK_NEAR(v.y, 5, 0.1);
+  v = judge(c.data(), c.size(), 0, TEST_FRAME, 6);
+  CHECK(v.x > 11 && v.y < 4);                                   // S, bottom right, is nearer than expected: the shot seems to lie that way
 }
 
 TEST(remap_pins)

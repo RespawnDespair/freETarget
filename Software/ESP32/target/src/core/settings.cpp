@@ -1,5 +1,6 @@
 #include "settings.h"
 #include "../third_party/ArduinoJson.h"
+#include <algorithm>
 #include <cctype>
 #include <cmath>
 
@@ -70,6 +71,14 @@ static bool text(JsonVariantConst v, bool (*good)(const std::string&), std::stri
   return true;
 }
 
+static const char CORNERS[] = "NESW";
+static const double LINE_MM = 25;       // a measured microphone is at most this far from half of SENSOR: catches a slip of the finger
+
+static bool line_fits(const Settings& s, int i)
+{
+  return std::fabs(s.line - s.to_line[i] - s.sensor / 2) <= LINE_MM;
+}
+
 static bool apply(Settings& s, const std::string& key, JsonVariantConst v)
 {
   if ( key == "TEMPERATURE" ) return number(v, -20, 50, s.temperature);
@@ -78,6 +87,11 @@ static bool apply(Settings& s, const std::string& key, JsonVariantConst v)
   if ( key == "SENSOR" )      return number(v, 100, 600, s.sensor);
   if ( key == "Z_OFFSET" )    return number(v, 0, 50, s.z_offset);
   if ( key == "OPENING" )     return number(v, 50, 400, s.opening);
+  if ( key == "LINE" )        return number(v, 0, 400, s.line);
+  for (int i = 0; i != 4; i++)
+  {
+    if ( key == std::string("LINE_") + CORNERS[i] ) return number(v, 0, 200, s.to_line[i]);
+  }
   if ( key == "LED_BRIGHT" )  return whole(v, 0, 100, s.led_bright);
   if ( key == "PAPER_TIME" )  return whole(v, 0, 10000, s.paper_time);
   if ( key == "NAME_TEXT" )   return text(v, good_name, s.name_text);
@@ -92,6 +106,35 @@ static bool apply(Settings& s, const std::string& key, JsonVariantConst v)
     return true;
   }
   return false;
+}
+
+bool Settings::lines_fit() const
+{
+  bool ok = true;
+  for (int i = 0; i != 4; i++)
+  {
+    ok = ok && ((line == 0) || (to_line[i] == 0) || line_fits(*this, i));
+  }
+  return ok;
+}
+
+bool Settings::same_lines(const Settings& o) const
+{
+  return (sensor == o.sensor) && (line == o.line) && std::equal(to_line, to_line + 4, o.to_line);
+}
+
+// An app can store the settings one by one, so a distance that makes no sense is possible: then as if not measured.
+Frame Settings::frame() const
+{
+  Frame f{(float)sensor, (float)z_offset, (float)opening, round};
+  for (int i = 0; i != 4; i++)
+  {
+    if ( (line > 0) && (to_line[i] > 0) && line_fits(*this, i) )
+    {
+      f.mic_mm[i] = (float)(line - to_line[i]);
+    }
+  }
+  return f;
 }
 
 bool Settings::set(const std::string& key, const std::string& json_value)
@@ -124,6 +167,11 @@ std::string Settings::json(bool with_password) const
   d["OPENING"] = opening;
   d["ROUND"] = round;
   d["MIC_ORDER"] = mic_order;
+  d["LINE"] = line;
+  for (int i = 0; i != 4; i++)
+  {
+    d[std::string("LINE_") + CORNERS[i]] = to_line[i];
+  }
   d["X_OFFSET"] = x_offset;
   d["Y_OFFSET"] = y_offset;
   d["TEMPERATURE"] = temperature;

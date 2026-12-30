@@ -15,7 +15,7 @@ html { -webkit-text-size-adjust: 100%; }
 body { margin: 0; background: var(--ground); color: var(--ink); font: 17px/1.4 system-ui, sans-serif; font-variant-numeric: tabular-nums; min-height: 100dvh;
   padding-bottom: env(safe-area-inset-bottom); }
 h1, h2, p, ul, ol { margin: 0; padding: 0; }
-h1 { font-size: 1.15rem; } h2 { font-size: 1.1rem; }
+h1 { font-size: 1.15rem; } h2 { font-size: 1.1rem; } h3 { font-size: 1rem; margin: 8px 0 0; }
 ul, ol { list-style: none; }
 
 button, .button, input, select { font: inherit; color: inherit; min-height: 48px; border-radius: var(--radius); }

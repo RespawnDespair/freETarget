@@ -26,10 +26,13 @@ struct Geometry
   Geometry(const Frame& f, double temp_c)
     : z(f.z_mm), half(f.opening_mm / 2.0), c((331.3 + 0.606 * temp_c) / 1000.0), round(f.round)
   {
-    double a = f.sensor_mm / 2.0 / std::sqrt(2.0);
-    double x[4] = {-a, a, a, -a}, y[4] = {a, a, -a, -a};
-    std::copy(x, x + 4, mx);
-    std::copy(y, y + 4, my);
+    const int right[4] = {-1, 1, 1, -1}, up[4] = {1, 1, -1, -1};
+    for (int i = 0; i != 4; i++)
+    {
+      double a = ((f.mic_mm[i] > 0) ? f.mic_mm[i] : f.sensor_mm / 2.0) / std::sqrt(2.0);
+      mx[i] = right[i] * a;
+      my[i] = up[i] * a;
+    }
   }
 
   bool inside(double x, double y, double margin) const
