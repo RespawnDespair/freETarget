@@ -1,0 +1,12 @@
+import { C, W, HH, lerp, smooth, on, win, text, chapter, dot, label } from './lib.js';
+import { stage, shade, CY } from './stage.js';
+export function make(v) {
+  let s; const t = { ten: v.at('ten metres'), white: v.at('White: ready'), green: v.at('Green: your'), red: v.at('Red: do not'), start: v.at('it is starting'), wrong: v.at('something is wrong'), stop: v.at('or someone'), but: v.at('But it only'), never: v.at('It never'), job: v.at('That is still') };
+  const K = [[-.8, .03, 1.555, 10000, 0, -80, 0, 17], [t.ten + .2, .03, 1.555, 10000, 0, -80, 0, 15], [t.white + .8, .02, 1.555, 10000, 0, 0, 0, 5.4, -.17], [t.but - .3, .02, 1.555, 10000, 0, 0, 0, 5.2, -.17], [t.never, 0, 1.553, 10000, 0, -40, 0, 9, -.2], [t.job + 5, 0, 1.553, 10000, 0, -40, 0, 9.4, -.2]];
+  const ROWS = [['white', 'White', 'ready', '#FFF3DC'], ['green', 'Green', 'shot registered', '#59E58B'], ['red', 'Red', 'do not shoot', '#FF5A48']];
+  return { lead: .5, tail: 1.7, sfx: [{ t: t.green + .1, kind: 'shot', gain: .7 }], async init() { s = stage({ outside: true, holes: [[-6, 5], [4, 9]] }); }, draw(g, T) {
+    const m = T < t.green + .1 ? ['white', 'white', 1] : T < t.red ? ['white', 'green', smooth((T - t.green - .1) / .15)] : ['green', 'red', smooth((T - t.red) / .25)]; s.light(...m); s.look(T, K); s.render(g, T);
+    const a = on(T, t.white - .1, .5); shade(g, 860, a); const p = 1 - on(T, t.but - .2, .4); if (p > 0) { g.save(); g.globalAlpha = p; ROWS.forEach(([k, h, d, c], i) => { const o = on(T, t[k], .3), y = 270 + i * 150; dot(g, 1180, y - 18, 30, { fill: c, a: o }); text(g, h, 1240, y, { size: 58, weight: 600, color: '#fff', alpha: o }); text(g, d, 1450, y, { size: 38, color: '#D9D4C8', alpha: o }); }); [['starting up', t.start], ['something is wrong', t.wrong], ['someone pressed stop', t.stop]].forEach(([q, at], i) => text(g, q, 1240, 640 + i * 54, { size: 36, color: '#F2A27A', alpha: on(T, at, .3) })); g.restore(); }
+    const q = on(T, t.but, .5); if (q > 0) { text(g, 'The light is about', 1130, 330, { size: 54, weight: 600, color: '#fff', alpha: q }); text(g, 'the target.', 1130, 396, { size: 54, weight: 600, color: '#fff', alpha: q }); const n = on(T, t.never, .4); text(g, 'Never about the range.', 1130, 510, { size: 54, weight: 600, color: '#FF7A5C', alpha: n }); text(g, 'Looking out is your job.', 1130, 620, { size: 38, color: '#D9D4C8', alpha: on(T, t.job, .4) }); }
+    if (T < t.white) { const e = win(T, t.ten - .4, t.white - .2, .3); label(g, 'seen from 10 metres', W / 2, 330, e, { size: 34 }); } chapter(g, 'The light', '#fff'); } };
+}

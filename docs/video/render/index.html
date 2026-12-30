@@ -1,0 +1,24 @@
+<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><title>Explainer render</title>
+<style>
+@font-face{font-family:"IBM Plex Sans";font-weight:400;src:url(node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2)}
+@font-face{font-family:"IBM Plex Sans";font-weight:500;src:url(node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2)}
+@font-face{font-family:"IBM Plex Sans";font-weight:600;src:url(node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2)}
+@font-face{font-family:"IBM Plex Mono";font-weight:400;src:url(node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-400-normal.woff2)}
+@font-face{font-family:"IBM Plex Mono";font-weight:500;src:url(node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2)}
+html,body{margin:0;background:#000}canvas{display:block}
+</style><canvas id="c" width="1920" height="1080"></canvas>
+<script type="importmap">{"imports":{"three":"./node_modules/three/build/three.module.js","three/addons/":"./node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+import { cues, cue, subtitles, W, HH } from './lib.js'; import { warp } from './warp.js';
+const q = new URLSearchParams(location.search), id = q.get('s'), voice = q.get('v'), nr = id.padStart(2, '0');
+await Promise.all([400, 500, 600].map(w => document.fonts.load(`${w} 20px "IBM Plex Sans"`)).concat([400, 500].map(w => document.fonts.load(`${w} 20px "IBM Plex Mono"`))));
+const words = async d => { const r = await fetch(`../audio/${d}s${nr}.json`); return r.ok ? r.json() : null; };
+const vo = await words(voice ? voice + '/' : ''), mod = await import(`./scene${nr}.js`), v = cue(vo), g = document.getElementById('c').getContext('2d');
+// Newer scenes ask for the time of a word; scenes 1 and 3 were timed on George, so the time is converted.
+const w = mod.make ? null : warp(vo, voice ? await words('') : vo), sc = mod.make ? await mod.make(v) : mod;
+mod.prepare?.(v); if (sc.init) await sc.init();
+const list = cues(vo.words); window.duration = sc.lead + vo.end + sc.tail; window.cueList = list.map(c => ({ a: c.a + sc.lead, b: c.b + sc.lead, lines: c.lines })); window.lead = sc.lead;
+window.sfx = [...(sc.sfx || []).map(e => ({ ...e, t: w ? w.back(e.t) : e.t })), ...(mod.more?.() || [])];
+window.frame = s => { const t = s - sc.lead; g.setTransform(1, 0, 0, 1, 0, 0); g.globalAlpha = 1; g.clearRect(0, 0, W, HH); if (w) sc.draw(g, w.to(t), t); else sc.draw(g, t); subtitles(g, list, t); };
+window.ready = true;
+</script>

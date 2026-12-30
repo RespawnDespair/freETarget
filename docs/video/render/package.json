@@ -1,0 +1,2 @@
+{ "name": "explainer-render", "private": true, "type": "module",
+  "dependencies": { "three": "0.170.0", "playwright-core": "*", "@fontsource/ibm-plex-sans": "*", "@fontsource/ibm-plex-mono": "*" } }

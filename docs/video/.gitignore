@@ -1,0 +1,6 @@
+# Finished videos and test sheets
+out/
+# Voice recordings: large, and only stored on the computer that made them.
+# The word times (json) are kept: the pictures are timed with them.
+audio/**/*.mp3
+audio/jelle-v2/
