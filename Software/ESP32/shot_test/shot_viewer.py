@@ -92,7 +92,7 @@ def side(v, pos, neg):
     return "" if v == 0 else f"{abs(v)} {pos if v > 0 else neg}"
 
 
-def handle(changes, before):
+def handle(changes, before, board=None):
     now = time.time()
     if state["check"]:
         if now >= quiet_until and speech.empty():
@@ -102,7 +102,7 @@ def handle(changes, before):
     changes, before = [(t, remap(v)) for t, v in changes], remap(before)
     r = (judge_first if args.first else judge)(changes, before, args.temp)
     ignored = now < quiet_until and not args.demo
-    log("shot", card=state["card"], ignored=ignored, result=r, mapping=mapping["pins"], before=raw_before, changes=raw)
+    log("shot", board=board, card=state["card"], ignored=ignored, result=r, mapping=mapping["pins"], before=raw_before, changes=raw)
     first = "NESW"[next(b for b in range(4) if (changes[0][1] ^ before) >> b & 1)]
     with lock:
         state["heard"] = {"first": first, "all": r["heard"]}
@@ -124,6 +124,44 @@ def handle(changes, before):
     print(r["n"], r["status"], r.get("x"), r.get("y"), r.get("residual"), r["sounds"], flush=True)
 
 
+def take(line, part):
+    """Verwerkt één regel van het bord. `part` houdt het schot of de golf vast die nog binnenkomt."""
+    shot, wave = part["shot"], part["wave"]
+    if line.startswith("SHOT "):
+        _, number, count, before = line.split()
+        part.update(shot=(int(count), int(before, 16), [], int(number)), wave=None)
+        state["ready"] = False
+    elif line == "END" and shot:
+        if len(shot[2]) == shot[0]:
+            handle(shot[2], shot[1], shot[3])
+        else:
+            log("damaged", expected=shot[0], got=len(shot[2]))
+        part["shot"] = None
+    elif line.startswith("WAVE "):                # alleen van wave_test.ino
+        _, number, count, pins, t0, dt, errors = line.split()
+        part["wave"] = {"board": int(number), "count": int(count), "pins": int(pins), "t0": float(t0),
+                        "dt": float(dt), "errors": int(errors), "mv": []}
+    elif line == "WAVEEND" and wave:
+        if len(wave["mv"]) == wave["count"]:
+            log("wave", card=state["card"], **wave)
+        else:
+            log("damaged", wave=wave["board"], expected=wave["count"], got=len(wave["mv"]))
+        part["wave"] = None
+    elif line.startswith("READY"):
+        state["ready"], state["idle"] = True, line.split()[-1]
+    elif wave:
+        try:
+            wave["mv"] += [int(line[i:i + 3], 16) for i in range(0, len(line), 3)]
+        except ValueError:                        # de telling bij WAVEEND keurt hem dan af
+            pass
+    elif shot:
+        for item in line.split():
+            t, _, v = item.partition(":")
+            shot[2].append((float(t), int(v, 16)))
+    else:
+        log("text", line=line)
+
+
 def reader():
     import serial
     while True:
@@ -135,29 +173,12 @@ def reader():
         try:
             with serial.Serial(ports[0], 460800, timeout=0.5) as s:
                 state["board"] = "verbonden"
-                shot = None
+                part = {"shot": None, "wave": None}
                 while True:
                     line = s.readline().decode("ascii", "replace").strip()
-                    if not line:
-                        continue
-                    state["last_seen"] = time.time()
-                    if line.startswith("SHOT "):
-                        _, _, count, before = line.split()
-                        shot, state["ready"] = (int(count), int(before, 16), []), False
-                    elif line == "END" and shot:
-                        if len(shot[2]) == shot[0]:
-                            handle(shot[2], shot[1])
-                        else:
-                            log("damaged", expected=shot[0], got=len(shot[2]))
-                        shot = None
-                    elif line.startswith("READY"):
-                        state["ready"], state["idle"] = True, line.split()[-1]
-                    elif shot:
-                        for item in line.split():
-                            t, _, v = item.partition(":")
-                            shot[2].append((float(t), int(v, 16)))
-                    else:
-                        log("text", line=line)
+                    if line:
+                        state["last_seen"] = time.time()
+                        take(line, part)
         except (OSError, ValueError) as e:
             state.update(board="verbinding weg", ready=False)
             log("error", text=str(e))
