@@ -90,7 +90,7 @@ export function showSettings(app, main) {
   function beside() {
     const s = app.state, link = s.link, title = t('second_target');
     if (link?.role === 'leader') {
-      const leave = async () => { if (await (link.connected && app.partner ? app.partner.act('set', { LINK_TO: '' }) : app.act('unlink'))) toast(t('saved')); };
+      const leave = async () => { if (await (app.state.link?.connected && app.partner ? app.partner.act('set', { LINK_TO: '' }) : app.act('unlink'))) toast(t('saved')); };
       return section(title, h('p', {}, link.connected ? t('linked_with', { name: link.name }) : t('linked_lost', { name: link.name })), h('p', { class: 'label' }, t('way_of_shooting')),
         h('div', { class: 'row' }, [false, true].map((on) => button(on ? t('at_the_same_time') : t('in_turns'), async () => { if (on !== s.settings.TOGETHER && (await app.act('set', { TOGETHER: on }))) toast(t('saved')); },
           { 'aria-pressed': String(on === s.settings.TOGETHER), 'data-key': on ? 'together' : 'turns' }))),

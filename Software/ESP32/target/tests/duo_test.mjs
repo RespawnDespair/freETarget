@@ -38,6 +38,7 @@ try {
   });
   await step('a door is not a shot: give the turn back', async () => {
     await shot(one, 0, 0, 4); await a.until(strip(0, 'red', 'Gehoord, geen plek')); await a.until(strip(1, 'white', 'Schiet maar'));
+    await a.until(`!!${pane(0)}.querySelector('.strip button')`);        // each half of the page has its own news
     await a.run(`${pane(0)}.querySelector('.strip button').click()`); await a.until(strip(0, 'white', 'Schiet maar')); await a.until(strip(1, 'red', 'Wacht op Jelle'));
   });
   await step('shooting at the same time', async () => {
@@ -93,7 +94,9 @@ try {
     two.network(true); await a.until(strip(1, 'red', 'Wacht op Jelle'));
   });
   await step('unlink', async () => {
-    await a.tap('Instellingen'); await a.tap('Doel'); await a.tap('ONE'); await a.tap('Ontkoppelen'); await a.picture('unlink'); await a.run(`document.querySelector('dialog .danger').click()`);
+    await a.tap('Instellingen'); await a.tap('Doel'); await a.tap('ONE'); await a.text('Gekoppeld met TWO');
+    two.network(false); await sleep(5600); await a.until(`!document.body.innerText.includes('Gekoppeld met TWO')`); await a.tap('Ontkoppelen'); await a.picture('unlink');     // asked while the other is away,
+    two.network(true); await a.text('Gekoppeld met TWO'); await a.run(`document.querySelector('dialog .danger').click()`);                                               // answered when it is back
     await a.text('Laat dit doel een ander volgen'); await a.tap('Terug'); await a.text('Klaar'); assert.equal(await a.run(`document.querySelectorAll('.pane').length`), 0);
     await sleep(2600); assert.deepEqual([(await state(one)).link, (await state(two)).link], [null, null]); assert.equal(await shot(two, 1, 1), true); assert.equal(await shot(one, 1, 1), true);
   });
