@@ -137,13 +137,14 @@ def take(line, part):
         else:
             log("damaged", expected=shot[0], got=len(shot[2]))
         part["shot"] = None
-    elif line.startswith("WAVE "):                # alleen van wave_test.ino
-        _, number, count, pins, t0, dt, errors = line.split()
+    elif line.startswith(("WAVE ", "MICS ")):     # alleen van wave_test.ino
+        kind, number, count, pins, t0, dt, errors = line.split()
         part["wave"] = {"board": int(number), "count": int(count), "pins": int(pins), "t0": float(t0),
                         "dt": float(dt), "errors": int(errors), "mv": []}
-    elif line == "WAVEEND" and wave:
+        part["kind"] = kind.lower()
+    elif line in ("WAVEEND", "MICSEND") and wave:
         if len(wave["mv"]) == wave["count"]:
-            log("wave", card=state["card"], **wave)
+            log(part["kind"], card=state["card"], **wave)
         else:
             log("damaged", wave=wave["board"], expected=wave["count"], got=len(wave["mv"]))
         part["wave"] = None
@@ -151,7 +152,10 @@ def take(line, part):
         state["ready"], state["idle"] = True, line.split()[-1]
     elif wave:
         try:
-            wave["mv"] += [int(line[i:i + 3], 16) for i in range(0, len(line), 3)]
+            if part["kind"] == "wave":
+                wave["mv"] += [int(line[i:i + 3], 16) for i in range(0, len(line), 3)]
+            else:                                 # INMP441: 16 bits met teken, 32767 is 120 dB
+                wave["mv"] += [(int(line[i:i + 4], 16) ^ 0x8000) - 0x8000 for i in range(0, len(line), 4)]
         except ValueError:                        # de telling bij WAVEEND keurt hem dan af
             pass
     elif shot:

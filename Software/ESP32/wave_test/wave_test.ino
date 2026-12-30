@@ -19,6 +19,12 @@
  * face strike): a spare KY-037 on 3V3 with its capsule against the frame, A0 to
  * GPIO 2. Compile with -DFACE. Both are then sampled at half the speed.
  *
+ * Optional, to learn how loud the impact really is: one or two INMP441 on 3V3.
+ * Unlike the KY-037 their output has a known scale: full scale is 120 dB SPL.
+ * Compile with -DINMP.
+ *   SCK -> GPIO 15, WS -> GPIO 16, SD -> GPIO 17, shared by both
+ *   L/R -> GND for the one on the frame, 3V3 for the one further away
+ *
  * A sound that moves A0 by SOFT_MV but stays under the threshold, such as
  * the blast of a dry shot, is sent as well: a WAVE with shot number 0.
  *
@@ -26,6 +32,9 @@
  *   WAVE <shot> <samples> <pins> <time of first sample> <time per sample> <errors>
  *   <millivolts, three hex digits per sample, pins taking turns> ...
  *   WAVEEND
+ * and with -DINMP the same between MICS and MICSEND, but four hex digits per
+ * sample (signed, 7FFF is full scale), first the one on the frame, until
+ * MICS_AFTER_MS.
  * Times in microseconds, relative to the first change of the shot.
  */
 #include "soc/gpio_reg.h"
@@ -34,6 +43,9 @@
 #include "esp_adc/adc_continuous.h"
 #include "esp_adc/adc_cali.h"
 #include "esp_adc/adc_cali_scheme.h"
+#ifdef INMP
+#include "driver/i2s_std.h"
+#endif
 
 #define FIRST_PIN    4
 #define PIN_MASK     0x0F
@@ -48,7 +60,15 @@
 #define FRAME        256                // Samples per interrupt, 3 ms
 #define RING         16384              // 196 ms, a power of two
 #define SOFT_MV      100                // The threshold itself is some 350 mV from rest
-#define SOFT_GAP_MS  5000               // Sending takes 0.8 s and the board is deaf meanwhile
+#define SOFT_GAP_MS  5000               // Sending takes 0.8 s, with -DINMP 1.4 s, and the board is deaf meanwhile
+
+#define MICS_SCK     GPIO_NUM_15
+#define MICS_WS      GPIO_NUM_16
+#define MICS_SD      GPIO_NUM_17
+#define MICS_HZ      48000              // 64 clocks per sample: 3.07 MHz, the INMP441 goes to 3.2
+#define MICS_FRAME   240                // Samples per interrupt, 5 ms
+#define MICS_RING    8192               // 171 ms, a power of two
+#define MICS_AFTER_MS 30                // Enough for the impact, and it halves the sending time
 
 #ifdef FACE
 static const int wave_pin[] = { 1, 2 };
@@ -162,6 +182,104 @@ static void wait_for_silence(void)
   }
 }
 
+#ifdef INMP
+static uint32_t          mics_ring[MICS_RING];     // Left in the top half, right in the bottom half
+static volatile bool     mics_sampling;
+static volatile uint32_t mics_count;
+static volatile int64_t  mics_first, mics_last;    // End of the first and the last frame
+
+/*
+ * Runs in the interrupt of core 0. The left microphone comes first; its 24 bits
+ * are at the top of the 32, and the upper 16 are far below its own noise.
+ */
+static bool on_mics(i2s_chan_handle_t rx, i2s_event_data_t *event, void *user)
+{
+  int64_t  now = esp_timer_get_time();
+  const uint32_t *sample = (const uint32_t *)event->dma_buf;
+  uint32_t n = event->size / 8;
+  uint32_t count = mics_count;
+
+  if ( !mics_sampling )
+  {
+    return false;
+  }
+  for (uint32_t i = 0; i != n; i++)
+  {
+    mics_ring[(count + i) % MICS_RING] = (sample[2 * i] & 0xFFFF0000) | (sample[2 * i + 1] >> 16);
+  }
+  if ( count == 0 )
+  {
+    mics_first = now;
+  }
+  mics_last  = now;
+  mics_count = count + n;
+  if ( stopping && (now >= stop_at) )
+  {
+    mics_sampling = false;
+  }
+  return false;
+}
+
+static void mics_begin(void)
+{
+  i2s_chan_handle_t     rx;
+  i2s_chan_config_t     channel = I2S_CHANNEL_DEFAULT_CONFIG(I2S_NUM_0, I2S_ROLE_MASTER);
+  i2s_std_config_t      config  = {};
+  i2s_event_callbacks_t calls   = {};
+
+  channel.dma_frame_num = MICS_FRAME;
+  config.clk_cfg  = I2S_STD_CLK_DEFAULT_CONFIG(MICS_HZ);
+  config.slot_cfg = I2S_STD_PHILIPS_SLOT_DEFAULT_CONFIG(I2S_DATA_BIT_WIDTH_32BIT, I2S_SLOT_MODE_STEREO);
+  config.gpio_cfg.mclk = I2S_GPIO_UNUSED;
+  config.gpio_cfg.bclk = MICS_SCK;
+  config.gpio_cfg.ws   = MICS_WS;
+  config.gpio_cfg.dout = I2S_GPIO_UNUSED;
+  config.gpio_cfg.din  = MICS_SD;
+  calls.on_recv = on_mics;
+  ESP_ERROR_CHECK(i2s_new_channel(&channel, NULL, &rx));
+  ESP_ERROR_CHECK(i2s_channel_init_std_mode(rx, &config));
+  gpio_pulldown_en(MICS_SD);            // Reads zero when there is no microphone on that side
+  ESP_ERROR_CHECK(i2s_channel_register_event_callback(rx, &calls, NULL));
+  ESP_ERROR_CHECK(i2s_channel_enable(rx));
+}
+
+static void send_mics(uint32_t shot, int64_t first_us)
+{
+  static const char hex[] = "0123456789ABCDEF";
+  char    line[24 * 8 + 1];
+  int     used = 0;
+  int32_t count = (int32_t)mics_count;
+
+  if ( mics_sampling || (count <= 2 * MICS_FRAME) )
+  {
+    Serial.printf("NO SAMPLES from the INMP441\r\n");
+    return;
+  }
+  double  period = (double)(mics_last - mics_first) / (count - MICS_FRAME);
+  int32_t last   = count - (int32_t)((double)(mics_last - first_us - MICS_AFTER_MS * 1000) / period);
+  int32_t start  = max(last - (int32_t)((BEFORE_MS + MICS_AFTER_MS) * 1000 / period), max((int32_t)0, count - MICS_RING));
+  int32_t n      = last - start;
+
+  Serial.printf("MICS %lu %ld 2 %.1f %.5f 0\r\n", (unsigned long)shot, (long)(2 * n),
+                (double)(mics_last - first_us) - (count - 1 - start) * period, period / 2);
+  for (int32_t i = 0; i < n; i++)
+  {
+    uint32_t both = mics_ring[(start + i) % MICS_RING];
+    for (int shift = 28; shift >= 0; shift -= 4)
+    {
+      line[used++] = hex[(both >> shift) & 15];
+    }
+    if ( (used == 24 * 8) || (i == (n - 1)) )
+    {
+      line[used] = 0;
+      Serial.println(line);
+      used = 0;
+    }
+  }
+  Serial.printf("MICSEND\r\n");
+}
+#endif
+
 /*
  * Runs in the interrupt of core 0, once per frame
  */
@@ -216,11 +334,18 @@ static bool on_frame(adc_continuous_handle_t adc, const adc_continuous_evt_data_
 static void sampling_start(void)
 {
   sampling   = false;
+#ifdef INMP
+  mics_sampling = false;
+#endif
   delay(5);                             // An interrupt that was busy is done now
   ring_count = 0;
   stopping   = false;
   soft       = false;
   sampling   = true;
+#ifdef INMP
+  mics_count    = 0;
+  mics_sampling = true;
+#endif
 }
 
 /*
@@ -261,6 +386,9 @@ static void adc_begin(void *parent)
   ESP_ERROR_CHECK(adc_continuous_config(adc, &config));
   ESP_ERROR_CHECK(adc_continuous_register_event_callbacks(adc, &calls, NULL));
   ESP_ERROR_CHECK(adc_continuous_start(adc));
+#ifdef INMP
+  mics_begin();
+#endif
   xTaskNotifyGive((TaskHandle_t)parent);
   vTaskDelete(NULL);
 }
@@ -284,6 +412,12 @@ static bool sampling_stop(int64_t first_us)
     }
     delay(1);
   }
+#ifdef INMP
+  while ( mics_sampling && ((millis() - start_ms) <= 500) )
+  {
+    delay(1);
+  }
+#endif
   return true;
 }
 
@@ -385,6 +519,9 @@ void loop(void)
       if ( sampling_stop(soft_at) )
       {
         send_wave(0, soft_at);
+#ifdef INMP
+        send_mics(0, soft_at);
+#endif
       }
       last_soft = millis();
       return;
@@ -404,5 +541,8 @@ void loop(void)
   if ( wave )
   {
     send_wave(shot_number, first_us);
+#ifdef INMP
+    send_mics(shot_number, first_us);
+#endif
   }
 }

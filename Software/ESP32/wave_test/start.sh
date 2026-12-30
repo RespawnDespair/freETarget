@@ -1,9 +1,13 @@
 #!/bin/zsh
 # Wacht op het bord, zet wave_test erop en start het schotscherm van shot_test, dat de golven mee opslaat.
-# --face: ook een tweede KY-037 op het frame, A0 op GPIO 2. Andere opties gaan naar shot_viewer.py.
+# --face: ook een tweede KY-037 op het frame, A0 op GPIO 2.
+# --inmp: ook een of twee INMP441 op GPIO 15, 16 en 17, zie de kop van wave_test.ino. Andere opties gaan naar shot_viewer.py.
 cd "${0:A:h}"
 flags=""
-[[ "$1" == "--face" ]] && { flags="-DFACE"; shift; }
+while [[ "$1" == "--face" || "$1" == "--inmp" ]]; do
+  flags="$flags -D${${1#--}:u}"
+  shift
+done
 print "Wachten op het bord (COM-poort)..."
 while true; do
   ports=(/dev/cu.usbmodem*(N) /dev/cu.usbserial*(N) /dev/cu.wchusbserial*(N))

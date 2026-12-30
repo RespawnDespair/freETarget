@@ -1,5 +1,6 @@
 """python3 tests/test_wave.py   Draait de echte sketch op de computer, en het rapport op wat eruit komt."""
 import json
+import math
 import subprocess
 import sys
 import tempfile
@@ -15,18 +16,18 @@ PEAK = .876                       # zo hoog komt de golf van host.cpp, als deel 
 TMP = tempfile.TemporaryDirectory()
 
 
-def build(face):
-    out = Path(TMP.name) / f"host{face}"
-    subprocess.run(["c++", "-std=c++17", "-O2", "-w", *(["-DFACE"] if face else []), "-I", HERE / "stub", "-o", out, HERE / "host.cpp"], check=True)
+def build(option):
+    out = Path(TMP.name) / f"host{option}"
+    subprocess.run(["c++", "-std=c++17", "-O2", "-w", *([f"-D{option}"] if option else []), "-I", HERE / "stub", "-o", out, HERE / "host.cpp"], check=True)
     return out
 
 
-HOST = {face: build(face) for face in (False, True)}
+HOST = {option: build(option) for option in ("", "FACE", "INMP")}
 
 
-def board(blast, hit, face=False, spoil=None, decay=1500):
+def board(blast, hit, option="", spoil=None, decay=1500, loud=0):
     """Laat de sketch één geluid horen en geeft (golf, schot) zoals het logboek ze teruggeeft."""
-    text = subprocess.run([HOST[face], str(blast), str(hit), str(decay)], capture_output=True, text=True, check=True).stdout
+    text = subprocess.run([HOST[option], str(blast), str(hit), str(decay), str(loud)], capture_output=True, text=True, check=True).stdout
     viewer.log_file = Path(TMP.name) / "log.jsonl"
     viewer.log_file.write_text("")
     viewer.args = type("A", (), {"first": True, "temp": 5.0})
@@ -77,10 +78,43 @@ class T(unittest.TestCase):
         self.assertFalse(report.measure(wave, shot)["clipped"])
 
     def test_sensor_on_the_frame(self):
-        (wave, shot), = board(0, 1500, face=True)
+        (wave, shot), = board(0, 1500, "FACE")
         self.assertEqual((wave["pins"], wave["errors"]), (2, 0))
         self.assertAlmostEqual(report.measure(wave, shot, 0)["rest"], 2000, delta=3)
         self.assertAlmostEqual(report.measure(wave, shot, 1)["rest"], 2100, delta=3)
+
+    def test_loudness_from_far_away(self):
+        # 126 dB voor de nabije, die maar tot 120 dB gaat; de verre zit vier keer zo ver en hoort 12 dB minder
+        (wave, shot), = board(60, 1500, "INMP", loud=2)
+        self.assertLess(wave["mics"]["t0"], -39900)
+        self.assertGreater(wave["mics"]["t0"] + wave["mics"]["dt"] * wave["mics"]["count"], 29900)
+        shot["result"].update(x=0, y=0, status="good")
+        near, far = report.loud(wave["mics"], shot, (100, 400))
+        self.assertTrue(near["full"])
+        self.assertFalse(far["full"])
+        true = 120 + 20 * math.log10(2 * PEAK)
+        self.assertAlmostEqual(near["expected"], true, delta=1)
+        self.assertAlmostEqual(far["ky"], true - 20 * math.log10(130 / 100), delta=1)
+        self.assertAlmostEqual(far["apart"], 300, delta=12)
+
+    def test_loudness_without_overload(self):
+        (wave, shot), = board(60, 1500, "INMP", loud=.5)
+        shot["result"].update(x=0, y=0, status="good")
+        near, far = report.loud(wave["mics"], shot, (100, 400))
+        self.assertFalse(near["full"] or far["full"])
+        self.assertAlmostEqual(near["db"], near["expected"], delta=1.5)
+
+    def test_one_of_the_two_missing(self):
+        (wave, shot), = board(60, 1500, "INMP", loud=-.5)
+        near, far = report.loud(wave["mics"], shot, (100, 400))
+        self.assertEqual((near["there"], far["there"]), (True, False))
+        report.main(viewer.log_file)
+
+    def test_mics_after_a_long_echo_and_a_dry_shot(self):
+        (wave, shot), = board(60, 1500, "INMP", decay=60000, loud=1)
+        self.assertLess(wave["mics"]["t0"], -39900)
+        (wave, shot), = board(250, 0, "INMP", loud=.01)
+        self.assertEqual((wave["board"], wave["mics"]["board"]), (0, 0))
 
     def test_damaged_line_is_not_kept(self):
         self.assertEqual(board(0, 1500, spoil=lambda s: s[:-9] if len(s) == 192 else s), [])

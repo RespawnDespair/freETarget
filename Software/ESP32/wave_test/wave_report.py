@@ -1,12 +1,16 @@
 """Rekent de golven van wave_test uit: hoe hard is de inslag boven de drempel, hoe snel zwelt hij aan,
 en hoe hard is de knal ervoor?
 
-python3 wave_report.py [logbestand.jsonl]      zonder bestand: het nieuwste uit shot_test/logs
+python3 wave_report.py [logbestand.jsonl] [--frame 100] [--stok 400]
+Zonder bestand: het nieuwste uit shot_test/logs. --frame en --stok: hoeveel mm de twee INMP441 rechts van
+het hart van de kaart zitten (start.sh --inmp), op gelijke hoogte en even ver achter de kaart.
 Schrijft een tabel en, naast het logbestand, een .html met de tekeningen.
 """
+import argparse
 import bisect
 import html
 import json
+import math
 import statistics
 import sys
 from pathlib import Path
@@ -96,7 +100,46 @@ def measure(wave, shot=None, which=0, only=None):
     return r
 
 
-def plot(r, a, b, title):
+Z = 13.0                          # hart van de microfoons achter de kaart, mm
+KY = 130.0                        # van het hart van de kaart tot een KY-037, mm
+FULL_DB = 120.0                   # INMP441: 94 dB geeft -26 dB onder vol, plus of min 3 dB
+
+
+def loud(mics, shot, places):
+    """Hoe hard was het bij elke INMP441? De verre voorspelt wat de nabije had moeten horen: bij twee keer
+    zo dichtbij 6 dB harder. Komt de nabije daar niet aan, dan was het te hard voor hem."""
+    hole = (0.0, 0.0)
+    if shot and shot["result"]["status"] in ("good", "fair"):
+        hole = shot["result"]["x"], shot["result"]["y"]
+    out, dt = [], mics["dt"] * 2
+    for side in (0, 1):
+        v, t0 = [x / 32768 for x in mics["mv"][side::2]], mics["t0"]
+        m = {"v": [1650 + 1600 * x for x in v], "dt": dt, "t0": t0, "level": None, "edges": [], "lag": 0.0,
+             "dist": math.sqrt((places[side] - hole[0]) ** 2 + hole[1] ** 2 + Z * Z)}
+        a = max(0, int((-300 - t0) / dt))
+        hit, still = v[a:a + int(6000 / dt)], v[:int(10000 / dt)]
+        m["there"] = max(v) - min(v) > 1e-4
+        if m["there"]:
+            mid = statistics.fmean(still)
+            hit = [abs(x - mid) for x in hit]
+            top = max(hit)
+            same = [abs(x - top) < .01 * top for x in hit]
+            m.update(top=top, db=FULL_DB + 20 * math.log10(max(top, 1e-5)),
+                     noise=FULL_DB + 20 * math.log10(max(statistics.pstdev(still) * math.sqrt(2), 1e-5)),
+                     at=t0 + dt * (a + next(i for i, x in enumerate(hit) if x > .2 * top)),
+                     full=top > .97 or (top > .2 and any(all(same[i:i + 4]) for i in range(len(same)))))
+        out.append(m)
+    near, far = out
+    if near["there"] and far["there"]:
+        near["expected"] = far["db"] + 20 * math.log10(far["dist"] / near["dist"])
+        far["apart"] = (far["at"] - near["at"]) * .335
+    best = far if far["there"] else near
+    if best["there"]:                           # hoe hard is het dan bij een KY-037 op het frame?
+        best["ky"] = best["db"] + 20 * math.log10(best["dist"] / math.hypot(KY, Z))
+    return near, far
+
+
+def plot(r, a, b, title, ticks=((0, "0 V"), (1000, "1 V"), (2000, "2 V"), (3000, "3 V"))):
     v, dt, t0 = r["v"], r["dt"], r["t0"]
     i, j = max(0, int((a - t0) / dt)), min(len(v), int((b - t0) / dt) + 1)
     x, y = (lambda t: 40 + 900 * (t - a) / (b - a)), (lambda mv: 170 - mv * 160 / 3300)
@@ -107,8 +150,8 @@ def plot(r, a, b, title):
         pts += [(k, q[0])] if step == 1 else [(k, min(q)), (k, max(q))]
     line = " ".join(f"{x(t0 + k * dt):.1f},{y(m):.1f}" for k, m in pts)
     s = f'<h3>{html.escape(title)}</h3><svg viewBox="0 0 950 195" role="img" aria-label="{html.escape(title)}">'
-    for mv in (0, 1000, 2000, 3000):
-        s += f'<line x1="40" x2="940" y1="{y(mv):.0f}" y2="{y(mv):.0f}" class="g"/><text x="2" y="{y(mv) + 4:.0f}">{mv / 1000:.0f} V</text>'
+    for mv, label in ticks:
+        s += f'<line x1="40" x2="940" y1="{y(mv):.0f}" y2="{y(mv):.0f}" class="g"/><text x="2" y="{y(mv) + 4:.0f}">{label}</text>'
     for q in range(6):
         t = a + (b - a) * q / 5
         s += f'<text x="{x(t):.0f}" y="190" text-anchor="{("start", "middle", "end")[(q > 0) + (q == 5)]}">{t / 1000:.1f} ms</text>'
@@ -125,9 +168,51 @@ def load(path):
         e = json.loads(text)
         if e["kind"] == "shot":
             shot = e
+        elif e["kind"] == "mics" and waves and waves[-1][0]["board"] == e["board"]:
+            waves[-1][0]["mics"] = e
         elif e["kind"] == "wave":
             waves.append((e, shot if shot and e["board"] and shot.get("board") == e["board"] else None))
     return waves
+
+
+def table(waves, places, page):
+    """Het deel over de INMP441's."""
+    print("\nINMP441  plek   hardste   zonder overbelasting  ruis     oordeel")
+    guess = []
+    for wave, shot in waves:
+        if "mics" not in wave:
+            continue
+        near, far = loud(wave["mics"], shot, places)
+        name = str(wave["board"] or "zacht")
+        for m, place in ((near, "frame"), (far, "stok")):
+            if not m["there"]:
+                print(f"{name:8} {place:6} niet aangesloten")
+                continue
+            note = ["overbelast: afgekapt" if m["full"] else "niet afgekapt"]
+            if "expected" in m:
+                short = m["expected"] - m["db"]
+                if far["full"]:
+                    note.append("de verre is ook afgekapt, zet hem verder weg")
+                elif short > 4:
+                    note.append(f"{short:.0f} dB minder dan de verre voorspelt")
+                elif short < -4:
+                    note.append(f"{-short:.0f} dB meer dan de verre voorspelt: klopt de plek?")
+                else:
+                    note.append("klopt met de verre")
+            if "apart" in m and wave["board"]:
+                note.append(f"volgens het geluid {m['apart']:.0f} mm verder dan het frame, opgegeven {far['dist'] - near['dist']:.0f}")
+            if m["noise"] > 80:
+                note.append("veel ruis: draad of lawaai?")
+            if "ky" in m and wave["board"]:
+                guess.append((m["ky"], m["full"]))
+            print(f"{name:8} {place:6} {m['db']:5.0f} dB " + (f"{m['expected']:12.0f} dB" if "expected" in m else " " * 15)
+                  + f" {m['noise']:14.0f} dB  " + "; ".join(note))
+            page.append(plot(m, -500, 4500, f"Schot {name}, INMP441 op {'het ' if place == 'frame' else 'de '}{place}",
+                             ((50, "-120 dB"), (1650, "stil"), (3250, "120 dB"))))
+    if guess:
+        print(f"\nBij een microfoon op het frame ({KY:.0f} mm van het hart) is de inslag "
+              + ("minstens " if any(f for _, f in guess) else "ongeveer ")
+              + f"{min(g for g, _ in guess):.0f} tot {max(g for g, _ in guess):.0f} dB, op 3 dB na. Boven 20 kHz hoort de INMP441 niets.")
 
 
 def wired(waves):
@@ -136,7 +221,7 @@ def wired(waves):
     return statistics.mode(votes) if votes else None
 
 
-def main(path):
+def main(path, places=(100.0, 400.0)):
     page = ["<!doctype html><meta charset=utf-8><title>Golven</title><style>body{font:15px system-ui;max-width:1000px;margin:2em auto;"
             "color:#222;background:#fff}svg{width:100%}text{font-size:11px;fill:#555}.g{stroke:#ddd}.d{stroke:#c33;stroke-dasharray:5 4}"
             ".e{stroke:#c33;stroke-width:1.5}.w{fill:none;stroke:#157;stroke-width:1.2}</style><h1>Golven</h1>"
@@ -160,6 +245,8 @@ def main(path):
             page.append(plot(r, -200, 1500, "De inslag"))
     if not waves:
         sys.exit("Geen golven in " + str(path))
+    if any("mics" in w for w, _ in waves):
+        table(waves, places, page)
     out = Path(path).with_suffix(".html")
     out.write_text("\n".join(page))
     print("\nmV vanaf rust, tenzij anders vermeld. Tekeningen:", out)
@@ -167,6 +254,11 @@ def main(path):
 
 if __name__ == "__main__":
     logs = sorted(LOGS.glob("shots_*.jsonl"))
-    if len(sys.argv) < 2 and not logs:
+    p = argparse.ArgumentParser()
+    p.add_argument("log", nargs="?")
+    p.add_argument("--frame", type=float, default=100.0)
+    p.add_argument("--stok", type=float, default=400.0)
+    a = p.parse_args()
+    if not a.log and not logs:
         sys.exit("Nog geen logbestand")
-    main(sys.argv[1] if len(sys.argv) > 1 else logs[-1])
+    main(a.log or logs[-1], (a.frame, a.stok))
