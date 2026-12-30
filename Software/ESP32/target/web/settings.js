@@ -86,7 +86,10 @@ export function showSettings(app, main) {
     const s = app.state, link = s.link, title = t('second_target');
     if (link?.role === 'leader') {
       const leave = async () => { if (await (link.connected && app.partner ? app.partner.act('set', { LINK_TO: '' }) : app.act('unlink'))) toast(t('saved')); };
-      return section(title, h('p', {}, link.connected ? t('linked_with', { name: link.name }) : t('linked_lost', { name: link.name })), setting('TURN_SHOTS', t('turn_shots'), t('turn_shots_hint')), hint(t('not_safe')),
+      return section(title, h('p', {}, link.connected ? t('linked_with', { name: link.name }) : t('linked_lost', { name: link.name })), h('p', { class: 'label' }, t('way_of_shooting')),
+        h('div', { class: 'row' }, [false, true].map((on) => button(on ? t('at_the_same_time') : t('in_turns'), async () => { if (on !== s.settings.TOGETHER && (await app.act('set', { TOGETHER: on }))) toast(t('saved')); },
+          { 'aria-pressed': String(on === s.settings.TOGETHER), 'data-key': on ? 'together' : 'turns' }))),
+        s.settings.TOGETHER ? hint(t('together_hint')) : setting('TURN_SHOTS', t('turn_shots'), t('turn_shots_hint')), hint(t('not_safe')),
         button(t('unlink'), () => confirm(t('unlink_sure', { name: link.name }), t('unlink'), leave), { 'data-key': 'unlink' }));
     }
     if (link) {

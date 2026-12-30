@@ -142,7 +142,8 @@ To build a card into the firmware, put its file in `web/cards`, its name, which 
 ## Two targets next to each other
 
 Two complete targets, each with its own ESP32, microphones and frame, can be shown on one tablet, also without any other WiFi.
-You shoot in turns: only one target listens at a time, because it would hear the shots at the other one too.
+You shoot in turns, or both at the same time: a choice in Settings, Target, on the page of the leader. In turns is the default: only one target listens
+at a time, because it would hear the shots at the other one too.
 
 1. Put the same firmware on both, and give them power.
 2. Choose which one leads. Join the WiFi of the **other** one, and open its page.
@@ -163,8 +164,15 @@ You shoot in turns: only one target listens at a time, because it would hear the
   buttons at the top to choose the target.
 - No connection? No shots are lost. The second target stops listening within 3 seconds, and opens its own WiFi again after 15.
   The leader can shoot on alone.
-- One rare exception to "only one listens": when the leader restarts during the turn of the second, both may listen for about 2 seconds.
+- In turns there is one rare exception to "only one listens": when the leader restarts during the turn of the second, both may listen for about 2 seconds.
 - Changing the name or password of the leader? Unlink first (Settings, Target), and link again afterwards.
+
+**At the same time** both targets listen, and they tell each other when they placed a shot.
+
+- A sound without a position disappears if the other target placed a shot at that moment. Otherwise it appears after 3 seconds as "no position": it can be your own miss.
+- Both placed a shot at the same moment? That was probably the bang of a rifle. Both are "uncertain" and do not count, unless you tap the shot and say so.
+- Two shots within about half a second: one of them can be missed. Longer when the target was saving a shot of its own: up to 1.9 seconds.
+- Without connection the second target stops listening here as well. The leader goes on alone, and then shows every sound.
 
 ## Existing freETarget programs
 
@@ -204,6 +212,7 @@ listens to GPIO 10 to 13 instead of the microphones: put the ordinary firmware b
 | The page | in Chrome in two phone sizes; looked at and approved by Jelle |
 | **Not proven: shooting with this firmware** | no live pellet yet |
 | **Not proven: two real targets next to each other** | the turns are tested on a computer, also with lost and late messages; no second ESP32 has been tried |
+| **Not proven: shooting at the same time** | by calculation a shot at a target 0.3 to 3 m to the side is never taken for a hit (33 real recordings, moved in time). Not measured outdoors |
 | **Not proven: its own hotspot** | all tests so far used a home network |
 | **Not proven: pulling the plug, other apps, the box** | |
 | Known limit | a pellet through the plastic edge of the card holder was once reported as a good hit, 2 cm off |

@@ -107,7 +107,7 @@ static void handle(const Recording* r, Store& store)
   std::string message, recording;
   {
     Lock lock;                                // measuring waits for release: the flash is free
-    if ( target->sound(v, r->tag, at) )
+    if ( target->sound(v, r->tag, at, r->changes, n) )
     {
       message = target->last_shot_message(at / 1000.0);
       recording = recording_json(r->changes, n, order, target->now_ms(at));
@@ -120,6 +120,28 @@ static void handle(const Recording* r, Store& store)
     fet_link_send(message);
     Lock lock;
     store.add_recording(recording);
+  }
+}
+
+// What was only decided after comparing with the other target. Rare, so it may take the time of a shot.
+static void settle(Store& store)
+{
+  std::vector<std::string> messages;
+  {
+    Pause pause;
+    while ( target->due(uptime_ms()) )
+    {
+      std::string recording;
+      if ( target->settle(uptime_ms(), recording) )
+      {
+        messages.push_back(target->last_shot_message(uptime_ms() / 1000.0));
+        store.add_recording(recording);
+      }
+    }
+  }
+  for (const std::string& m : messages)
+  {
+    fet_link_send(m);
   }
 }
 
@@ -172,14 +194,20 @@ void app_run()
       measure_release();
     }
     fet_link_poll();
+    bool due;
     {
       Lock lock;
       target->tick(uptime_ms(), measure_stuck(), measure_armed());
       measure_tag(target->session.tag());
+      due = target->due(uptime_ms());
       if ( target->take_network_change() )
       {
         change_net_at = uptime_ms() + 2000;   // first let the page have its answer
       }
+    }
+    if ( due )
+    {
+      settle(store);
     }
     if ( change_net_at && (uptime_ms() > change_net_at) )
     {

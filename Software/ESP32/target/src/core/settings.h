@@ -14,6 +14,7 @@ struct Settings
   int    led_bright = 50, paper_time = 0;                   // for apps; used from stage 3 on
   std::string link_to, link_pwd;                            // the target next to this one that leads; empty: none
   int    turn_shots = 1;                                    // then the target next to it listens
+  bool   together = false;                                  // or both listen all the time
 
   bool set(const std::string& key, const std::string& json_value);
   std::string json(bool with_password) const;

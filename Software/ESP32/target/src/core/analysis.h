@@ -16,7 +16,7 @@ struct Frame
 };
 
 enum class Outcome : uint8_t { Ignored, Hit, Corrected, Uncertain, None };
-enum class Reason : uint8_t { Ok, MissingMic, TooSensitive, Outside, Disagree };
+enum class Reason : uint8_t { Ok, MissingMic, TooSensitive, Outside, Disagree, Both };          // Both: the target next to this one placed a sound at the same moment
 
 struct Verdict
 {

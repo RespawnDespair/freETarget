@@ -1,4 +1,4 @@
-// Two targets next to each other: both cards at once, and whose turn it is. Only that one listens.
+// Two targets next to each other: both cards at once, and whose turn it is. Only that one listens, or both when they shoot at the same time.
 import { shooterLabel } from './card_view.js';
 import { scoreOf, showShoot } from './shoot.js';
 import { button, fill, h, t } from './ui.js';
@@ -19,12 +19,19 @@ export function modeOf(app) {
 // White: it listens. Green: counted. Red: it does not listen, whatever the reason.
 const COLOUR = { ready: 'white', hit: 'green' };
 
+const together = (first) => first.state?.link?.together === true;
 const turnOf = (first) => (first.state?.link?.mine === false ? first.partner : first);
 
 export function duoStatus(first) {
   const modes = [first, first.partner].map(modeOf);
   if (modes[0] === 'lost') return { mode: 'lost', text: t('no_connection') };
   if (modes.every((m) => m === 'stopped')) return { mode: 'stopped', text: t('both_stopped') };
+  if (together(first)) {
+    const out = [first, first.partner].filter((x, i) => modes[i] === 'lost' || modes[i] === 'stopped');
+    if (out.length === 2) return { mode: 'stopped', text: t('both_stopped') };
+    if (out.length === 1) return { mode: 'waiting', text: `${targetName(out[0])}: ${t('duo_' + modeOf(out[0]))}` };
+    return { mode: 'ready', text: t('both_shoot') };
+  }
   const next = turnOf(first), mode = modeOf(next);                // nobody listens when that one is away or stopped
   if (mode === 'lost' || mode === 'stopped') return { mode: 'waiting', text: `${targetName(next)}: ${t('duo_' + mode)}` };
   return { mode: 'ready', text: t('turn_of', { name: person(next) }) };
@@ -50,7 +57,7 @@ export function showDuo(apps, main) {
     if (mode === 'heard') return t('duo_heard');
     if (mode !== 'waiting') return mode === 'stopped' ? t('duo_stopped') : t('mode_' + mode);
     if (app === second && !link.connected) return t('duo_lost');
-    return link.mine ? t('duo_quiet') : t('duo_wait', { name: person(app === first ? second : first) });
+    return link.mine || link.together ? t('duo_quiet') : t('duo_wait', { name: person(app === first ? second : first) });
   }
 
   function update() {
@@ -58,7 +65,7 @@ export function showDuo(apps, main) {
       const mode = modeOf(app), mine = turnOf(first) === app;
       strip.className = `strip ${COLOUR[mode] ?? 'red'}`;
       fill(strip, h('span', { class: 'light', 'aria-hidden': 'true' }), h('div', { role: 'status' }, h('strong', {}, targetName(app)), h('span', {}, words(app, mode))),
-        !mine && (app === first || first.state?.link?.connected) && button(t('give_turn'), () => first.act('turn', { mine: app === first }), { 'aria-label': t('give_turn_to', { name: person(app) }) }));
+        !mine && !together(first) && (app === first || first.state?.link?.connected) && button(t('give_turn'), () => first.act('turn', { mine: app === first }), { 'aria-label': t('give_turn_to', { name: person(app) }) }));
       body.hidden = !app.state;
       if (app.state) view.update();
     }

@@ -21,7 +21,11 @@ public:
   Link     link;                                                       // with the target next to this one
 
   std::string act(const std::string& request, int64_t uptime_ms);      // {"ok":true,"rev":N} or {"ok":false,"error":"..."}
-  bool sound(const Verdict&, uint8_t tag, int64_t uptime_ms);          // true: it became a shot
+  // True: it became a shot. While two targets shoot at the same time, a sound without a position first waits with its recording:
+  // it is dropped without a word if the other target placed a shot at that moment.
+  bool sound(const Verdict&, uint8_t tag, int64_t uptime_ms, const Change* raw = nullptr, size_t n = 0);
+  bool due(int64_t uptime_ms) const;                                   // something was decided afterwards and has to be saved
+  bool settle(int64_t uptime_ms, std::string& recording);              // does one of those. True: it became a shot, with this recording
   void tick(int64_t uptime_ms, uint8_t stuck_pins, bool quiet = true);
   std::string linked(const std::string& report, int64_t uptime_ms);    // the second target reports; returns the answer
   void link_answer(const std::string& answer, const std::string& leader, int64_t sent_ms, int64_t uptime_ms);
@@ -51,6 +55,8 @@ private:
   bool     storage_failed_ = false, network_changed_ = false;
   int64_t  clock_ = 0;                                                 // time minus uptime, 0: unknown
   int64_t  test_since_ = 0;
+  struct Recent { Verdict v; int64_t uptime; uint16_t shooter, n; uint8_t tag; std::vector<Change> raw; };      // n 0: still waiting
+  std::vector<Recent> recent_;
   Verdict  last_;
   uint16_t last_n_ = 0;
 
@@ -59,6 +65,7 @@ private:
   bool save_session();
   bool save_settings();
   void settings_changed(const Settings& before);
+  bool add_waiting(const Recent&);
   void obey_link() { session.wait(!link.open()); }
   std::vector<uint32_t> photos_in_use() const;
   const char* change_own_cards(const std::string& what, const std::string& id, const std::string& card);

@@ -4,7 +4,7 @@
 #include <cstring>
 
 static const char* const OUTCOMES[] = {"ignored", "hit", "corrected", "uncertain", "none"};
-static const char* const REASONS[] = {"ok", "missing_mic", "too_sensitive", "outside", "disagree"};
+static const char* const REASONS[] = {"ok", "missing_mic", "too_sensitive", "outside", "disagree", "both"};
 static const char* const MODES[] = {"ready", "stopped", "testing"};
 static const char* const ERRORS[] = {"none", "unknown_shooter", "unknown_shot", "history_full", "bad_value", "card_full", "unknown_weapon", "weapon_in_use"};
 static const char* const TYPES[] = {"break_barrel", "pcp", "co2", "pump", "other"};

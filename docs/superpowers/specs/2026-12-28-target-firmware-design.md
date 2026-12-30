@@ -260,6 +260,38 @@ The official firmware chains targets with a cable (token ring, one master) and l
 
 The second target lets a page from the leader's address or from `target.local` read its answers, and no other page.
 
+### Two targets, shooting at the same time
+
+Asked by Jelle on 30 December 2026, approved in the conversation. In turns stays the default; **At the same time** is a setting of the leader (`TOGETHER`).
+
+What makes it possible: 33 real pulse trains of our own hits were moved in time as if the pellet had struck a trap 0.3 to 3 m to the side. None was taken for a hit; all fell
+outside the card. This is arithmetic, not a measurement outdoors. What makes it hard:
+
+- **Deaf.** After every sound that is kept, a target is deaf for 0.8 to 1.9 s. With a shot every 20 s on both sides that would lose up to 1 shot in 10 (estimate).
+- **The bang of a rifle.** By the same arithmetic a bang from 8 m, loud enough to be heard, looks like a hit near the centre. With real shots it stayed below the threshold, with little to spare.
+
+**Approaches**
+
+| | For | Against |
+|---|---|---|
+| 1. Throw away what comes from the side | Simple | Loses 1 in 10; cannot tell your own miss from a shot of the other |
+| **2. The targets compare notes** (chosen) | Nothing of the proven measuring changes; about 1 in 40 lost (estimate, with a shot every 20 s) | Needs the connection |
+| 3. Never deaf: keep recording while calculating | Loses almost nothing | The proven measuring part has to be rebuilt. Can still be done later |
+
+- Both listen, so both are white. A hit makes only its own target green, for 1.3 s; it goes on listening meanwhile.
+- Every target tells the other when it placed a sound, in the clock of the leader. The second works out the difference between the clocks from the question and the answer,
+  and does not trust an answer that took longer than 60 ms. Two times within 60 ms are the same moment.
+- **A sound without a position** waits up to 3 s, without writing to flash, so the target listens again after about 0.5 s (measured on the board: 0.23 s, plus 0.3 s of quiet). Did the other place a shot at that moment, then it was
+  theirs and it disappears. Otherwise it goes on the card as "no position", as always: it can be your own miss.
+- **Both placed a sound at the same moment:** probably a bang. Both shots become "uncertain" and do not count until someone says so.
+- The magazine counts a late shot too. Before a new card, a new session or the removal of a shooter, everything that waits goes on the card.
+- The second listens only while its permission of 3 s lasts, here too. So changing back to turns cannot leave two targets listening.
+- The leader without the second goes on alone; every sound without a position then stays visible.
+- Two shots within half a second of each other: the second one can be missed or lost with the first. Accepted. After a hit of its own a target is deaf for longer, as always: 0.5 to 1.9 s.
+- "Stop both" stays, and still does not mean safe.
+
+**To prove outdoors, possible with one board:** a second pellet trap 1 to 1.5 m to the side, ten shots into it. Does the target hear them, and does it call them outside?
+
 ### Shooters
 
 - A list of names, kept on the target. Add, rename or remove them on the page. With one shooter only the name is shown (asked by Jelle after seeing the page); without a name, nothing.

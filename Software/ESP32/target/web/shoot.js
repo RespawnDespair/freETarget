@@ -53,7 +53,7 @@ function shotDialog(app, shooter, shot) {
       h('p', {}, describe(shot)),
       shot.outcome === 'none' && h('p', { class: 'hint' }, t('reason_' + shot.reason)),
       shot.outcome === 'corrected' && h('p', { class: 'hint' }, t('about_corrected')),
-      shot.outcome === 'uncertain' && h('p', { class: 'hint' }, t('about_uncertain')),
+      shot.outcome === 'uncertain' && h('p', { class: 'hint' }, shot.reason === 'both' ? t('about_both') : t('about_uncertain')),
       shot.outcome === 'uncertain' && !shot.removed && button(shot.counted ? t('do_not_count') : t('count_shot'), go('count', { ...who, on: !shot.counted }), { class: 'main' }),
       shot.removed
         ? button(t('put_back'), go('remove', { ...who, on: false }), { class: 'main' })

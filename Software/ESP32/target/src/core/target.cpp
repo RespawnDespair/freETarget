@@ -10,6 +10,7 @@
 
 static const size_t  MOST_OWN_CARDS = 20;
 static const int64_t TEST_MS = 5 * 60 * 1000;
+static const int64_t WAIT_MS = 3000;         // so long the other target may take to say that it placed a sound: it saves first
 static const int64_t YEAR_2026 = 1767225600000;
 static const char    CORNERS[] = "NESW";
 
@@ -78,6 +79,7 @@ void Target::load()
     save_session();                           // before the settings are written again, without it
   }
   link.shots = settings.turn_shots;
+  link.set_together(settings.together);
   if ( !settings.link_to.empty() )
   {
     link.follow(settings.link_to);
@@ -165,6 +167,8 @@ void Target::settings_changed(const Settings& before)
   if ( !link.follows() )
   {
     link.shots = settings.turn_shots;
+    link.set_together(settings.together);
+    obey_link();
   }
 }
 
@@ -333,6 +337,18 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
 
   bool parsed = !deserializeJson(d, request) && d.is<JsonObject>() && d["do"].is<const char*>();
   std::string what = parsed ? d["do"].as<std::string>() : "";
+
+  if ( (what == "new_card") || (what == "session") || (what == "shooter_remove") )         // the card it belongs to is about to go
+  {
+    for (const Recent& r : recent_)
+    {
+      if ( (r.n == 0) && !link.sounds.theirs(r.uptime) )
+      {
+        add_waiting(r);
+      }
+    }
+    recent_.clear();
+  }
 
   auto id = [&](const char* key) -> uint16_t { return d[key].is<uint16_t>() ? d[key].as<uint16_t>() : 0; };     // 0 is never used
   auto name = [&] { return d["name"].is<const char*>() ? d["name"].as<std::string>() : std::string(); };
@@ -552,7 +568,7 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
   return print(answer);
 }
 
-bool Target::sound(const Verdict& v, uint8_t tag, int64_t uptime_ms)
+bool Target::sound(const Verdict& v, uint8_t tag, int64_t uptime_ms, const Change* raw, size_t n)
 {
   if ( (tag != session.tag()) || (session.mode == Mode::Stopped) )
   {
@@ -568,9 +584,15 @@ bool Target::sound(const Verdict& v, uint8_t tag, int64_t uptime_ms)
   {
     return false;
   }
+  uint16_t who = session.active;
+  bool     placed = (v.outcome != Outcome::None) && (v.outcome != Outcome::Ignored);
+  if ( link.compares() && (v.outcome == Outcome::None) )
+  {
+    recent_.push_back({v, uptime_ms, who, 0, tag, std::vector<Change>(raw, raw + n)});
+    return false;
+  }
   watch_.add(v);
   sounds_++;
-  uint16_t who = session.active;
   int64_t  at = now_ms(uptime_ms);
   if ( !session.add(v, tag, at) )
   {
@@ -581,12 +603,72 @@ bool Target::sound(const Verdict& v, uint8_t tag, int64_t uptime_ms)
   {
     card.started_ms = at;
   }
-  link.shot(v.outcome != Outcome::None, uptime_ms);
+  if ( placed )
+  {
+    link.sounds.mine(uptime_ms);
+  }
+  if ( placed && link.compares() )
+  {
+    recent_.push_back({v, uptime_ms, who, card.shots.back().n, tag, {}});
+  }
+  link.shot(placed, uptime_ms);
   obey_link();
   last_ = v;
   last_n_ = card.shots.back().n;
   save_session();
   return true;
+}
+
+bool Target::add_waiting(const Recent& r)
+{
+  watch_.add(r.v);
+  sounds_++;
+  int64_t at = now_ms(r.uptime);
+  if ( !session.add_late(r.v, r.shooter, r.tag, at) )
+  {
+    return false;                             // the card is full
+  }
+  Card& card = session.find(r.shooter)->card;
+  card.started_ms = card.started_ms ? card.started_ms : at;
+  last_ = r.v;
+  last_n_ = card.shots.back().n;
+  save_session();
+  return true;
+}
+
+// What waits is a shot after WAIT_MS; what was placed is in doubt as soon as the other says it placed one too.
+bool Target::due(int64_t uptime_ms) const
+{
+  return std::any_of(recent_.begin(), recent_.end(), [&](const Recent& r) { return r.n ? link.sounds.theirs(r.uptime) : (uptime_ms - r.uptime >= WAIT_MS); });
+}
+
+bool Target::settle(int64_t uptime_ms, std::string& recording)
+{
+  for (size_t i = 0; i != recent_.size(); i++)
+  {
+    if ( recent_[i].n ? !link.sounds.theirs(recent_[i].uptime) : (uptime_ms - recent_[i].uptime < WAIT_MS) )
+    {
+      continue;
+    }
+    Recent r = std::move(recent_[i]);
+    recent_.erase(recent_.begin() + i);
+    if ( r.n )
+    {
+      link.doubt();
+      if ( session.doubt(r.shooter, r.n) )
+      {
+        save_session();
+      }
+      return false;
+    }
+    if ( !add_waiting(r) )
+    {
+      return false;
+    }
+    recording = recording_json(r.raw.data(), r.raw.size(), settings.mic_order, now_ms(r.uptime));
+    return true;
+  }
+  return false;
 }
 
 std::string Target::linked(const std::string& report, int64_t uptime_ms)
@@ -606,6 +688,9 @@ void Target::tick(int64_t uptime_ms, uint8_t stuck_pins, bool quiet)
 {
   link.tick(uptime_ms, quiet);
   obey_link();
+  recent_.erase(std::remove_if(recent_.begin(), recent_.end(), [&](const Recent& r) {      // theirs, or placed and undisputed. Nothing to save
+    return r.n ? (uptime_ms - r.uptime > WAIT_MS) : link.sounds.theirs(r.uptime);
+  }), recent_.end());
   if ( (session.mode == Mode::Testing) && (uptime_ms - test_since_ >= TEST_MS) )
   {
     session.stop();

@@ -20,7 +20,7 @@ TEST(ranges)
     {"NAME_TEXT", "\"My-target_1\"", "\"with space\""}, {"NAME_TEXT", "\"A\"", "\"\""},
     {"NAME_TEXT", "\"12345678901234567890\"", "\"123456789012345678901\""},
     {"WIFI_PWD", "\"\"", "\"1234567\""}, {"WIFI_PWD", "\"12345678\"", "5"},
-    {"LINK_TO", "\"\"", "\"a b\""}, {"LINK_TO", "\"FIELD-1\"", "7"}, {"LINK_PWD", "\"12345678\"", "\"short\""}, {"TURN_SHOTS", "1", "0"}, {"TURN_SHOTS", "100", "1.5"},
+    {"LINK_TO", "\"\"", "\"a b\""}, {"LINK_TO", "\"FIELD-1\"", "7"}, {"LINK_PWD", "\"12345678\"", "\"short\""}, {"TURN_SHOTS", "1", "0"}, {"TURN_SHOTS", "100", "1.5"}, {"TOGETHER", "true", "1"},
     {"MIC_ORDER", "\"NESW\"", "\"NESN\""}, {"MIC_ORDER", "\"WSEN\"", "\"NES\""},
   };
   for (auto& c : cases)

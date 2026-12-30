@@ -557,4 +557,130 @@ TEST(two_targets_take_turns)
   CHECK(state(a)["link"].isNull() && shoot(a, now));
 }
 
+// Two targets that shoot at the same time, each with its own clock.
+struct Together
+{
+  Folder  f, g;
+  Store   sa{f.path}, sb{g.path};
+  Target  a{sa, CARDS, 10}, b{sb, CARDS, 20};
+  int64_t now = 5000, ahead = 70000;
+  std::vector<std::string> kept;                                                       // recordings of late shots
+  Together()
+  {
+    act(a, R"({"do":"set","TOGETHER":true})"), act(b, R"({"do":"set","LINK_TO":"TARGET","NAME_TEXT":"TWO"})");
+    run(600);
+  }
+  void settle(Target& t, int64_t up)
+  {
+    for (std::string recording; t.due(up); recording.clear())
+    {
+      t.settle(up, recording);
+      if ( !recording.empty() ) kept.push_back(recording);
+    }
+  }
+  void run(int64_t ms, bool network = true)
+  {
+    for (int64_t end = now + ms; now < end; now += 50)
+    {
+      a.tick(now, 0), b.tick(now + ahead, 0);
+      settle(a, now), settle(b, now + ahead);
+      if ( network && (now % 250 == 0) )
+      {
+        int64_t up = now + ahead;
+        b.link_answer(a.linked(b.link.ask("TWO", "10.0.0.2"), now), "10.0.0.1", up, up);
+      }
+    }
+  }
+  bool at_a(const Verdict& v, int64_t late = 0) { Change c[] = {{0, 1}, {9, 0}}; return a.sound(v, a.session.tag(), now + late, c, 2); }
+  bool at_b(const Verdict& v, int64_t late = 0) { Change c[] = {{0, 1}, {9, 0}}; return b.sound(v, b.session.tag(), now + ahead + late, c, 2); }
+  static std::vector<Shot>& shots(Target& t) { return t.session.shooters[0].card.shots; }
+};
+
+TEST(shooting_at_the_same_time)
+{
+  Together t;
+  CHECK(state(t.a)["link"]["together"] == true && state(t.b)["link"]["phase"] == "listen" && state(t.a)["link"]["phase"] == "listen");
+  CHECK(t.at_a(hit()) && !t.at_b(heard(15), 6));                                       // B hears it as well
+  CHECK(state(t.a)["link"]["phase"] == "hit" && state(t.b)["link"]["phase"] == "listen" && t.shots(t.b).empty());
+  t.run(4000);
+  CHECK(t.shots(t.a).size() == 1 && t.shots(t.a)[0].counted && t.shots(t.b).empty() && t.kept.empty());
+  CHECK(!t.at_a(heard(15), 6) && t.at_b(hit()));
+  t.run(4000);
+  CHECK(t.shots(t.a).size() == 1 && t.shots(t.b).size() == 1 && t.shots(t.b)[0].counted);
+  CHECK(t.at_a(hit()) && t.at_b(hit(), 400));                                          // both really shoot
+  t.run(4000);
+  CHECK(t.shots(t.a).back().counted && t.shots(t.b).back().counted);
+}
+
+TEST(my_own_miss_stays_visible)
+{
+  Together t;
+  uint32_t rev = t.a.rev();
+  CHECK(!t.at_a(heard(15)) && t.a.rev() == rev && json(t.a.mics(0, 0, ""))["sounds"] == 0);
+  t.run(2500);
+  CHECK(t.shots(t.a).empty());
+  t.run(1000);
+  CHECK(t.shots(t.a).size() == 1 && t.shots(t.a)[0].outcome == Outcome::None && t.shots(t.b).empty() && t.a.rev() > rev);
+  CHECK(t.shots(t.a)[0].at_ms == -5600 && json(t.a.mics(0, 0, ""))["sounds"] == 1);    // when it was heard, not when it was decided
+  CHECK(t.kept.size() == 1 && json(t.kept[0])["changes"].size() == 2);
+  Target again(t.sa, CARDS, 1);
+  again.load();
+  CHECK(again.session.shooters[0].card.shots.size() == 1);
+  CHECK(!t.at_a(heard(15)) && !t.at_b(heard(15), 5));                                  // both heard something, and neither knows where
+  t.run(4000);
+  CHECK(t.shots(t.a).size() == 2 && t.shots(t.b).size() == 1);
+}
+
+TEST(a_bang_that_both_placed)
+{
+  Together t;
+  CHECK(t.at_a(hit()) && t.at_b(hit(), 5) && t.shots(t.a)[0].counted && state(t.a)["link"]["phase"] == "hit");
+  t.run(600);
+  CHECK(state(t.a)["link"]["phase"] == "listen" && state(t.b)["link"]["phase"] == "listen");     // not green: it is not counted
+  t.run(2000);
+  for (Target* x : {&t.a, &t.b})
+  {
+    JsonDocument shot;
+    shot.set(state(*x)["shooters"][0]["card"]["shots"][0]);
+    CHECK(shot["outcome"] == "uncertain" && shot["reason"] == "both" && shot["counted"] == false);
+  }
+  CHECK(act(t.a, R"({"do":"count","shooter":1,"n":1,"on":true})", t.now) == "ok");
+  t.run(4000);
+  CHECK(t.shots(t.a)[0].counted && !t.shots(t.b)[0].counted);                          // what someone says stays
+  Target again(t.sb, CARDS, 1);
+  again.load();
+  CHECK(again.session.shooters[0].card.shots.size() == 1 && again.session.shooters[0].card.shots[0].reason == Reason::Both);
+}
+
+TEST(what_waits_is_not_lost)
+{
+  Together t;
+  t.at_a(heard(15));
+  CHECK(act(t.a, R"({"do":"new_card","card":"other"})", t.now + 100) == "ok");
+  CHECK(json(t.a.history(0, 9))[0]["shots"].size() == 1 && t.shots(t.a).empty());
+  t.run(4000);
+  CHECK(t.shots(t.a).empty());
+  t.at_a(heard(15));
+  CHECK(act(t.a, R"({"do":"stop"})", t.now + 100) == "ok");
+  t.run(4000);
+  CHECK(t.shots(t.a).size() == 1 && t.a.session.mode == Mode::Stopped);
+  t.run(9000, false);                                                                  // the other is gone: no waiting, no comparing
+  act(t.a, R"({"do":"start"})", t.now);
+  CHECK(t.at_a(heard(15)) && t.shots(t.a).size() == 2 && !t.at_b(hit()));
+  t.run(1000);
+  CHECK(act(t.a, R"({"do":"set","TOGETHER":false})", t.now) == "ok" && t.a.session.waiting);
+  t.run(1000);
+  CHECK(!t.a.session.waiting && t.b.session.waiting && t.at_a(heard(15)));             // in turns nothing waits
+}
+
+TEST(shots_of_the_other_do_not_look_like_a_broken_microphone)
+{
+  Together t;
+  for (int i = 0; i != 4; i++)
+  {
+    t.at_a(hit()), t.at_b(heard(7), 5), t.run(4000);
+  }
+  CHECK(state(t.b)["fault"].isNull() && t.shots(t.b).empty() && t.shots(t.a).size() == 4);
+}
+
 RUN_TESTS()

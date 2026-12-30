@@ -163,12 +163,17 @@ def main():
             status, answer = report()
             assert status == 200 and answer["ok"] and answer["yours"] is False, answer
             assert t.state()["link"]["name"] == "TEST-2" and report(name="TEST-3", address="1.2.3.5")[0] == 400
+            assert t.act("set", TOGETHER=True) == "ok" and t.act("turn", mine=False) == "not_linked"
+            both = report(sounds=[1, 2, "x"])[1]
+            assert both["together"] is True and isinstance(both["now"], int) and t.state()["link"]["together"] is True and t.state()["link"]["phase"] == "listen"
+            assert t.act("set", TOGETHER=False) == "ok"
             assert t.act("turn", mine=False) == "ok"
             turn = report()[1]
             assert turn["yours"] is True and turn["turn"] > answer["turn"] and t.state()["link"]["mine"] is False
             assert report(turn=turn["turn"], finished=turn["turn"])[1]["yours"] is False and t.state()["link"]["mine"] is True
         finally:
             report(leaving=True)
+            t.act("set", TOGETHER=False)
         assert t.state()["link"] is None
         assert not t.ask("GET", "/api/state", headers={"Origin": "http://1.2.3.4"})[2].get("Access-Control-Allow-Origin")
 

@@ -71,6 +71,10 @@ public:
   uint8_t tag() const { return tag_; }
   bool add(const Verdict& v, uint8_t tag, int64_t at_ms);
 
+  // Decided some seconds after it was heard: goes on the card of who shot then, whatever has happened since.
+  bool add_late(const Verdict& v, uint16_t shooter, uint8_t tag, int64_t at_ms);
+  bool doubt(uint16_t shooter, uint16_t n);          // perhaps no shot at all: does not count until someone says so
+
   void wait(bool on);
   bool hears() const { return (mode == Mode::Testing) || ((mode == Mode::Ready) && !waiting); }
 
@@ -106,5 +110,7 @@ private:
   size_t  turn_from_ = 0;       // shots already on the card when this turn began
 
   void begin(Mode m);
+  void put(Card& card, const Verdict& v, int64_t at_ms);
+  void stop_if_done();                               // the magazine is empty or the card is full
   uint16_t next_shooter() const;
 };

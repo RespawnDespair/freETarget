@@ -40,6 +40,21 @@ try {
     await shot(one, 0, 0, 4); await a.until(strip(0, 'red', 'Gehoord, geen plek')); await a.until(strip(1, 'white', 'Schiet maar'));
     await a.run(`${pane(0)}.querySelector('.strip button').click()`); await a.until(strip(0, 'white', 'Schiet maar')); await a.until(strip(1, 'red', 'Wacht op Jelle'));
   });
+  await step('shooting at the same time', async () => {
+    const count = async (target) => (await state(target)).shooters[0].card.shots.filter((x) => !x.removed).length, before = [await count(one), await count(two)];
+    await a.tap('Instellingen'); await a.tap('Doel'); await a.tap('ONE'); await a.tap('Tegelijk'); await a.text('Beide doelen luisteren'); await sleep(2600); await a.run(`document.querySelector('[data-key="together"]').scrollIntoView({ block: 'center' })`); await a.picture('together-settings'); await a.tap('Terug');
+    await a.until(strip(0, 'white', 'Schiet maar')); await a.until(strip(1, 'white', 'Schiet maar')); await a.text('Schiet maar, allebei'); await a.picture('together');
+    assert.equal(await a.run(`document.querySelectorAll('.strip button').length`), 0);
+    assert.equal(await shot(two, 8, -20), true); assert.equal(await shot(one, 0, 0, 4), false);                    // the first target hears it too
+    await a.until(strip(1, 'green', 'Geteld')); await a.until(strip(0, 'white', 'Schiet maar')); await a.picture('together-counted'); await sleep(3600);
+    assert.deepEqual([await count(one), await count(two)], [before[0], before[1] + 1]);
+    assert.equal(await shot(one, 0, 0, 4), false); await sleep(3600); assert.deepEqual([await count(one), await count(two)], [before[0] + 1, before[1] + 1]);   // my own miss
+    assert.equal(await shot(one, 5, 5), true); assert.equal(await shot(two, 6, 6), true);                        // a bang
+    await a.until(`[0, 1].every((i) => document.querySelectorAll('.pane')[i].querySelector('.shots li').innerText.includes('telt niet'))`); await a.run(`${pane(0)}.querySelector('.shots button').click()`); await a.text('op hetzelfde moment'); await a.picture('together-bang');
+    await a.tap('Dit schot meetellen'); await a.until(`!${pane(0)}.querySelector('.shots li').innerText.includes('telt niet')`);
+    await tell(two, 'stop'); await a.until(strip(1, 'red', 'Gestopt')); await a.text('TWO: Gestopt'); assert.equal(await shot(one, 9, 9), true); await tell(two, 'start');
+    await a.until(strip(1, 'white', 'Schiet maar')); await tell(one, 'set', { TOGETHER: false }); await a.until(strip(1, 'red', 'Wacht op Jelle')); await a.until(strip(0, 'white', 'Schiet maar')); await a.text('Beurt van Jelle');
+  });
   await step('stop and start both', async () => {
     await a.tap('Stop allebei'); await a.text('Allebei gestopt'); await a.text('betekent niet veilig'); await a.picture('duo-stopped');
     assert.deepEqual([(await state(one)).mode, (await state(two)).mode], ['stopped', 'stopped']);
@@ -54,7 +69,7 @@ try {
     assert.deepEqual([(await state(one)).shooters[0].card.shots[0].removed, (await state(two)).shooters[0].card.shots[0].removed], [false, true]);
   });
   await step('settings and history of either', async () => {
-    await a.tap('Instellingen'); await a.text('Schutter toevoegen'); await a.tap('TWO'); await a.until(`document.querySelector('[data-key="name1"]').value === 'Jolanda'`); await a.picture('duo-settings');
+    await a.tap('Instellingen'); await a.tap('Schutters'); await a.text('Schutter toevoegen'); await a.tap('TWO'); await a.until(`document.querySelector('[data-key="name1"]').value === 'Jolanda'`); await a.picture('duo-settings');
     await a.tap('Doel'); await a.text('Dit doel volgt ONE'); await a.tap('ONE'); await a.text('Gekoppeld met TWO'); await a.type('TURN_SHOTS', '2'); assert.equal((await state(one)).settings.TURN_SHOTS, 2); await a.type('TURN_SHOTS', '1');
     await a.tap('Terug'); await a.run(`[...${pane(1)}.querySelectorAll('button')].find((b) => b.innerText === 'Nieuwe kaart').click()`); await tell(two, 'remove', { shooter: 1, n: 1, on: false }); await a.tap('Annuleren');
     await tell(two, 'new_card', { card: 'rings-12-140' }); await a.tap('Kaarten'); await a.text('Nog geen oude kaarten'); await a.tap('TWO'); await a.text('Jolanda'); await a.picture('duo-history'); await a.tap('Terug');

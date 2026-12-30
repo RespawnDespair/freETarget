@@ -28,12 +28,14 @@ void Link::begin(uint32_t turn, bool mine)
   mine_ = mine;
   fired_ = 0;
   done_shooting_ = false;
+  green_until_ = 0;
   rev++;
 }
 
 bool Link::wants(int64_t now) const
 {
-  return (role_ == Role::Alone) || (mine_ && !done_shooting_ && ((role_ == Role::Leader) ? !loose_ : (!leaving_ && (now < lease_until_))));
+  bool turn = together_ || (mine_ && !done_shooting_);
+  return (role_ == Role::Alone) || (turn && ((role_ == Role::Leader) ? (together_ || !loose_) : (!leaving_ && (now < lease_until_))));
 }
 
 void Link::close_if_needed(int64_t now)
@@ -54,9 +56,32 @@ void Link::follow(const std::string& leader)
   leaving_ = leader.empty();
   role_ = Role::Second;
   name_ = leaving_ ? name_ : leader;
-  open_ = connected_ = false;
+  open_ = connected_ = together_ = false;
   lease_until_ = 0;
+  sounds.forget();
   begin(turn_, false);
+}
+
+static void put(JsonDocument& d, const Sounds& sounds)
+{
+  JsonArray list = d["sounds"].to<JsonArray>();
+  for (int64_t t : sounds.tell())
+  {
+    list.add(t);
+  }
+}
+
+static void take(const JsonDocument& d, Sounds& sounds)
+{
+  std::vector<int64_t> times;
+  for (JsonVariantConst t : d["sounds"].as<JsonArrayConst>())
+  {
+    if ( t.is<int64_t>() && (times.size() != Sounds::LAST) )
+    {
+      times.push_back(t.as<int64_t>());
+    }
+  }
+  sounds.told(times);
 }
 
 std::string Link::ask(const std::string& name, const std::string& address) const
@@ -67,6 +92,7 @@ std::string Link::ask(const std::string& name, const std::string& address) const
   d["turn"] = turn_;
   d["finished"] = finished_;
   d["open"] = open_;
+  put(d, sounds);
   if ( leaving_ )
   {
     d["leaving"] = true;
@@ -83,9 +109,16 @@ void Link::answer(const std::string& json, const std::string& leader_address, in
   }
   uint32_t turn = d["turn"];
   bool     mine = d["yours"].as<bool>() && (turn != finished_);
-  if ( (turn != turn_) || (mine != mine_) )
+  bool     both = d["together"] | false;
+  if ( (turn != turn_) || (mine != mine_) || (both != together_) )
   {
+    together_ = both;
     begin(turn, mine);
+  }
+  if ( d["now"].is<int64_t>() )
+  {
+    sounds.clock(sent, now, d["now"].as<int64_t>());
+    take(d, sounds);
   }
   int  per_turn = d["shots"] | 1;
   bool there = now < sent + LEASE_MS;
@@ -146,6 +179,8 @@ std::string Link::report(const std::string& json, const std::string& my_name, in
     begin(turn_ + 1, true);
     given_ = 0;
     loose_ = false;
+    sounds.forget();
+    sounds.leads();
   }
   if ( !connected_ || (name != name_) || (address != address_) )
   {
@@ -155,6 +190,7 @@ std::string Link::report(const std::string& json, const std::string& my_name, in
     rev++;
   }
   heard_ms_ = now;
+  take(d, sounds);
 
   uint32_t seen = d["turn"], finished = d["finished"];
   if ( d["open"].as<bool>() )
@@ -172,19 +208,25 @@ std::string Link::report(const std::string& json, const std::string& my_name, in
   if ( !mine_ )
   {
     given_ = turn_;
+  }
+  if ( !mine_ || together_ )
+  {
     loose_ = true;                            // from the moment this answer leaves
   }
   close_if_needed(now);
   out["turn"] = turn_;
   out["yours"] = !mine_;
   out["shots"] = shots;
+  out["together"] = together_;
+  out["now"] = now;
+  put(out, sounds);
   out["name"] = my_name;
   return print(out);
 }
 
 bool Link::give(bool mine)
 {
-  if ( (role_ != Role::Leader) || (!mine && !connected_) )
+  if ( (role_ != Role::Leader) || together_ || (!mine && !connected_) )
   {
     return false;
   }
@@ -208,8 +250,30 @@ bool Link::forget()
   return true;
 }
 
+void Link::set_together(bool on)
+{
+  if ( on == together_ )
+  {
+    return;
+  }
+  together_ = on;
+  if ( role_ == Role::Leader )
+  {
+    begin(turn_ + 1, true);
+    given_ = 0;                               // only a second that knows this new turn has heard of the change
+    open_ = open_ && (on || !loose_);
+  }
+  rev++;
+}
+
 void Link::shot(bool placed, int64_t now)
 {
+  if ( together_ && (role_ != Role::Alone) )
+  {
+    green_until_ = placed ? now + SEEN_MS : green_until_;
+    rev++;
+    return;
+  }
   if ( (role_ == Role::Alone) || (++fired_ < shots) )
   {
     return;
@@ -218,6 +282,12 @@ void Link::shot(bool placed, int64_t now)
   placed_ = placed;
   shot_ms_ = now;
   close_if_needed(now);
+}
+
+void Link::doubt()
+{
+  green_until_ = 0;
+  rev++;
 }
 
 void Link::tick(int64_t now, bool quiet)
@@ -244,6 +314,11 @@ void Link::tick(int64_t now, bool quiet)
       begin(turn_ + 1, !connected_);          // nobody there: shoot on
     }
   }
+  if ( green_until_ && (now >= green_until_) )
+  {
+    green_until_ = 0;
+    rev++;
+  }
   close_if_needed(now);
   if ( !open_ && quiet && wants(now) )
   {
@@ -264,7 +339,8 @@ std::string Link::json() const
   d["address"] = address_;
   d["connected"] = connected_;
   d["mine"] = mine_;
-  d["phase"] = done_shooting_ ? (placed_ ? "hit" : "heard") : open_ ? "listen" : "wait";
+  d["together"] = together_;
+  d["phase"] = (green_until_ && open_) ? "hit" : done_shooting_ ? (placed_ ? "hit" : "heard") : open_ ? "listen" : "wait";
   d["shots"] = shots;
   return print(d);
 }

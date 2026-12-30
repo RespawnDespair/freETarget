@@ -21,7 +21,7 @@ struct Pair
     {
       a.tick(now, quiet), b.tick(now + b_clock, quiet);
       if ( network && (now % 240 == 0) ) talk();
-      CHECK(!(a.open() && b.open()));
+      CHECK(a.together() || !(a.open() && b.open()));
     }
   }
   void shoot(Link& who) { who.shot(true, now + (&who == &b ? b_clock : 0)); }
@@ -193,10 +193,94 @@ TEST(nonsense_and_strangers)
   CHECK(bad(R"({"name":"THREE","address":"192.168.10.11","turn":1,"finished":0,"open":false})") && has(p.a, "\"name\":\"TWO\""));
   CHECK(p.b.report(p.b.ask("X", "1.2.3.4"), "TWO", 0).find("not_leading") != std::string::npos);
   std::string before = p.b.json();
-  for (const char* s : {"", "{}", "null", R"({"ok":true})", R"({"ok":false,"turn":5,"yours":true})", R"({"ok":true,"turn":"5","yours":true})"}) p.b.answer(s, "x", p.now + p.b_clock, p.now + p.b_clock);
+  for (const char* s : {"", "{}", "null", R"({"ok":true})", R"({"ok":false,"turn":5,"yours":true})", R"({"ok":true,"turn":"5","yours":true})", R"({"ok":true,"now":"x","sounds":7})"}) p.b.answer(s, "x", p.now + p.b_clock, p.now + p.b_clock);
   CHECK(p.b.json() == before);
   CHECK(p.b.allows("http://192.168.10.9") && p.b.allows("http://target.local") && !p.b.allows("http://192.168.10.99") && !p.b.allows("null") && !p.b.allows(""));
   CHECK(!p.a.allows("http://192.168.10.10") && !p.a.allows("http://target.local"));
+}
+
+TEST(at_the_same_time_both_listen)
+{
+  Pair p;
+  p.a.set_together(true);
+  CHECK(p.a.open() && !p.b.open() && p.a.json() == "null");
+  p.run(600);
+  CHECK(p.a.open() && p.b.open() && has(p.a, "\"together\":true") && has(p.b, "\"together\":true"));
+  uint32_t tag = p.a.rev;
+  p.shoot(p.a);
+  CHECK(p.a.open() && p.a.rev > tag && has(p.a, "\"phase\":\"hit\"") && has(p.b, "\"phase\":\"listen\""));
+  p.run(1000);
+  CHECK(p.a.open() && p.b.open() && has(p.a, "\"phase\":\"hit\""));
+  p.run(500);
+  CHECK(p.a.open() && p.b.open() && has(p.a, "\"phase\":\"listen\""));
+  p.shoot(p.b), p.shoot(p.b), p.run(3000);
+  CHECK(p.a.open() && p.b.open() && !p.a.give(false));       // there are no turns
+  p.run(3200, false);
+  CHECK(p.a.open() && !p.b.open());                          // the second never listens without the leader
+  p.run(500);
+  CHECK(p.b.open());
+}
+
+TEST(from_the_same_time_back_to_turns)
+{
+  Pair p;
+  p.run(500), p.a.give(false), p.run(500);
+  p.shoot(p.b), p.a.set_together(true), p.run(600);          // in the middle of a turn
+  CHECK(p.a.open() && p.b.open());
+  p.a.set_together(false);
+  CHECK(!p.a.open());                                        // the second does not know yet
+  p.run(600);
+  CHECK(p.a.open() && !p.b.open());
+  p.shoot(p.a), p.run(2000);
+  CHECK(!p.a.open() && p.b.open());
+  p.shoot(p.b), p.run(2000);
+  CHECK(p.a.open());
+  p.a.set_together(true), p.run(600), p.run(1000, false), p.a.set_together(false);
+  CHECK(!p.a.open() && p.b.open_at(p.now + p.b_clock));      // out of reach, and still allowed to listen
+  p.run(1900, false);
+  CHECK(!p.a.open());
+  p.run(3000, false);
+  CHECK(p.a.open() && !p.b.open());
+}
+
+// The targets tell each other when they placed a sound. Each hears the other's within some milliseconds of its own.
+TEST(the_same_moment_on_two_clocks)
+{
+  Pair p;
+  p.a.set_together(true), p.run(1000);
+  p.a.sounds.mine(p.now), p.talk();
+  int64_t b_now = p.now + p.b_clock;
+  CHECK(p.b.sounds.theirs(b_now) && p.b.sounds.theirs(b_now + 9) && p.b.sounds.theirs(b_now - 30) && !p.b.sounds.theirs(b_now + 100) && !p.b.sounds.theirs(b_now - 100));
+  CHECK(!p.a.sounds.theirs(p.now));
+  p.run(5000);
+  p.b.sounds.mine(p.now + p.b_clock - 700), p.talk();        // told a little later
+  CHECK(p.a.sounds.theirs(p.now - 700) && !p.a.sounds.theirs(p.now));
+  for (int i = 1; i != 7; i++) p.a.sounds.mine(p.now + 1000 * i);
+  p.talk();
+  CHECK(p.b.sounds.theirs(b_now + 5000 + 6000) && !p.b.sounds.theirs(b_now));              // only the last ones
+}
+
+TEST(a_slow_network_does_not_shift_the_clock)
+{
+  Link a(100), b(7);
+  b.follow("ONE"), a.set_together(true);
+  const int64_t clock = 700000;
+  auto talk = [&](int64_t now, int64_t there, int64_t back) {
+    std::string answer = a.report(b.ask("TWO", "1.1.1.1"), "ONE", now + there);
+    b.answer(answer, "x", now + clock, now + clock + there + back);
+  };
+  a.sounds.mine(1000);
+  talk(1100, 900, 20);
+  CHECK(!b.sounds.theirs(1000 + clock) && !b.sounds.theirs(1000 + clock - 440));           // nothing known yet: nothing is the same moment
+  talk(2100, 10, 30);
+  CHECK(b.sounds.theirs(1000 + clock));
+  talk(3100, 1200, 10), talk(5000, 5, 1000);
+  CHECK(b.sounds.theirs(1000 + clock + 40) && b.sounds.theirs(1000 + clock - 40) && !b.sounds.theirs(1000 + clock + 90) && !b.sounds.theirs(1000 + clock - 90));
+  Link fresh(5);                                                                         // the leader restarted: its clock begins again
+  fresh.set_together(true), fresh.sounds.mine(400);
+  std::string answer = fresh.report(b.ask("TWO", "1.1.1.1"), "ONE", 500);
+  b.answer(answer, "x", 9000 + clock, 9040 + clock);
+  CHECK(b.sounds.theirs(8920 + clock));
 }
 
 // Whatever the network does: late, lost and overtaken messages, taps, shots and restarts of the second.
@@ -204,7 +288,7 @@ TEST(never_both_at_once)
 {
   std::mt19937 dice(1);
   auto chance = [&](int n) { return dice() % n == 0; };
-  int turns = 0;
+  int turns = 0, both = 0;
   for (int round = 0; round != 200; round++)
   {
     Link    a(dice()), b(dice());
@@ -235,20 +319,22 @@ TEST(never_both_at_once)
       }
       if ( back.at >= 0 && now >= back.at ) b.answer(back.text, "x", back.sent + b_clock, now + b_clock), back.at = asked = -1;
       if ( chance(400) ) a.give(chance(2));
+      if ( chance(600) ) a.set_together(!a.together());
       if ( chance(3000) ) b = Link(dice()), b.follow("ONE"), asked = back.at = -1;
       if ( a.open() && chance(60) ) a.shot(true, now);
       if ( b.open_at(now + b_clock) && chance(60) ) b.shot(true, now + b_clock);
       bool on_b = b.open_at(now + b_clock);
       turns += on_b && !was_b;
       was_b = on_b;
-      if ( a.open() && on_b )
+      both += a.open() && on_b;
+      if ( a.open() && on_b && !a.together() )
       {
         CHECK(!"both listen");
         return;
       }
     }
   }
-  CHECK(turns > 500);                         // it did go back and forth
+  CHECK(turns > 500 && both > 5000);          // it did go back and forth, and both listened when that was asked
 }
 
 RUN_TESTS()

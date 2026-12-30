@@ -81,11 +81,21 @@ bool Session::add(const Verdict& v, uint8_t tag, int64_t at_ms)
   {
     return false;
   }
-  Card& card = find(active)->card;
-  bool  counted = (v.outcome == Outcome::Hit) || (v.outcome == Outcome::Corrected);
+  put(find(active)->card, v, at_ms);
+  stop_if_done();
+  return true;
+}
+
+void Session::put(Card& card, const Verdict& v, int64_t at_ms)
+{
+  bool counted = (v.outcome == Outcome::Hit) || (v.outcome == Outcome::Corrected);
   card.shots.push_back({next_number(card), v.outcome, v.reason, (float)v.x, (float)v.y, (float)v.residual, at_ms, counted, false});
   rev++;
+}
 
+void Session::stop_if_done()
+{
+  Card&  card = find(active)->card;
   size_t from = std::min(turn_from_, card.shots.size());
   auto   fired = std::count_if(card.shots.begin() + from, card.shots.end(), [](const Shot& s) { return !s.removed; });
   if ( magazine && (fired >= magazine) )
@@ -101,6 +111,39 @@ bool Session::add(const Verdict& v, uint8_t tag, int64_t at_ms)
   {
     begin(Mode::Stopped);
   }
+}
+
+bool Session::add_late(const Verdict& v, uint16_t shooter, uint8_t tag, int64_t at_ms)
+{
+  Shooter* s = find(shooter);
+  if ( !s || s->card.full() )
+  {
+    return false;
+  }
+  put(s->card, v, at_ms);
+  if ( shooter == active )
+  {
+    turn_from_ += tag != tag_;                // an earlier turn: not from this magazine
+    if ( mode == Mode::Ready )
+    {
+      stop_if_done();
+    }
+  }
+  return true;
+}
+
+bool Session::doubt(uint16_t shooter, uint16_t n)
+{
+  Shooter* s = find(shooter);
+  Shot*    shot = s ? find_shot(s->card, n) : nullptr;
+  if ( !shot )
+  {
+    return false;
+  }
+  shot->outcome = Outcome::Uncertain;
+  shot->reason = Reason::Both;
+  shot->counted = false;
+  rev++;
   return true;
 }
 

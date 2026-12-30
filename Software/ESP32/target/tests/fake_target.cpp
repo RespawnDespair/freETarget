@@ -28,6 +28,7 @@ int main(int argc, char** argv)
     std::string what;
     in >> what;
     t.tick(up, 0);
+    for (std::string recording; t.due(up); ) t.settle(up, recording);
     if ( what == "state" )
     {
       uint32_t rev = 0;
@@ -78,14 +79,14 @@ int main(int argc, char** argv)
     }
     else if ( what == "restart" ) std::cout << (t.take_network_change() ? "yes" : "");          // the board would
     else if ( what == "mics" )    std::cout << t.mics(0, 0, "none");
-    else if ( what == "shot" )    // shot <outcome 1-4> <reason> <x> <y> <mask of microphones that heard it>
+    else if ( what == "shot" )    // shot <outcome 1-4> <reason> <x> <y> <mask of microphones that heard it> <how many ms ago>
     {
-      int outcome = 1, reason = 0, heard = 15;
+      int outcome = 1, reason = 0, heard = 15, ago = 0;
       Verdict v;
-      in >> outcome >> reason >> v.x >> v.y >> heard;
+      in >> outcome >> reason >> v.x >> v.y >> heard >> ago;
       v.outcome = (Outcome)outcome, v.reason = (Reason)reason, v.residual = 0.7, v.heard = v.first = (uint8_t)heard;
       for (int i = 0; i != 4; i++) v.pulses[i] = (heard >> i & 1) ? 40 + 9 * i : 0;
-      std::cout << (t.sound(v, t.session.tag(), up) ? "{\"ok\":true}" : "{\"ok\":false}");
+      std::cout << (t.sound(v, t.session.tag(), up - ago) ? "{\"ok\":true}" : "{\"ok\":false}");
       t.tick(up, 0);
     }
     std::cout << std::endl;

@@ -221,6 +221,41 @@ TEST(move_shot)
   CHECK(s.move(1, 1, 1) == Error::None && card(s, 1).shots.size() == 1 && card(s, 1).shots[0].n == 1);
 }
 
+static Verdict lost() { Verdict v; v.outcome = Outcome::None, v.reason = Reason::Outside; return v; }
+
+TEST(a_shot_that_comes_late)
+{
+  Session s;
+  s.shooter_add("B");
+  s.set_magazine(2);
+  shoot(s);
+  CHECK(s.add_late(lost(), 1, s.tag(), 5) && card(s, 1).shots.size() == 2 && card(s, 1).shots[1].n == 2 && !card(s, 1).shots[1].counted && card(s, 1).shots[1].at_ms == 5);
+  CHECK(s.mode == Mode::Stopped && s.proposed == 2);         // the magazine is empty
+  uint8_t before = s.tag();
+  s.start();
+  CHECK(s.add_late(lost(), 1, before, 6) && s.mode == Mode::Ready);                        // fired in the turn before
+  shoot(s);
+  CHECK(s.mode == Mode::Ready);
+  shoot(s);
+  CHECK(s.mode == Mode::Stopped);
+  s.switch_to(2);
+  uint32_t rev = s.rev;
+  CHECK(s.add_late(lost(), 1, before, 7) && s.rev > rev && s.active == 2 && card(s, 2).shots.empty() && card(s, 1).shots.size() == 6);
+  CHECK(!s.add_late(lost(), 9, before, 8));
+  while ( !card(s, 1).full() ) s.add_late(lost(), 1, before, 9);
+  CHECK(!s.add_late(lost(), 1, before, 9) && card(s, 1).shots.size() == MOST_SHOTS);
+}
+
+TEST(a_shot_in_doubt)
+{
+  Session s;
+  shoot(s);
+  CHECK(card(s, 1).shots[0].counted && s.doubt(1, 1));
+  CHECK(!card(s, 1).shots[0].counted && card(s, 1).shots[0].outcome == Outcome::Uncertain && card(s, 1).shots[0].reason == Reason::Both);
+  CHECK(s.count(1, 1, true) == Error::None && card(s, 1).shots[0].counted);
+  CHECK(!s.doubt(1, 9) && !s.doubt(9, 1));
+}
+
 TEST(names)
 {
   Session s;

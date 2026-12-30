@@ -86,9 +86,9 @@ static bool apply(Settings& s, const std::string& key, JsonVariantConst v)
   if ( key == "LINK_PWD" )    return text(v, good_password, s.link_pwd);
   if ( key == "TURN_SHOTS" )  return whole(v, 1, 100, s.turn_shots);
   if ( key == "MIC_ORDER" )   return text(v, good_order, s.mic_order);
-  if ( (key == "ROUND") && v.is<bool>() )
+  if ( ((key == "ROUND") || (key == "TOGETHER")) && v.is<bool>() )
   {
-    s.round = v.as<bool>();
+    ((key == "ROUND") ? s.round : s.together) = v.as<bool>();
     return true;
   }
   return false;
@@ -131,6 +131,7 @@ std::string Settings::json(bool with_password) const
   d["PAPER_TIME"] = paper_time;
   d["LINK_TO"] = link_to;
   d["TURN_SHOTS"] = turn_shots;
+  d["TOGETHER"] = together;
   if ( with_password )
   {
     d["WIFI_PWD"] = wifi_pwd;

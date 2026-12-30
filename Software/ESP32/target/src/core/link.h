@@ -1,6 +1,8 @@
-// Two targets side by side, of which only one listens at a time. One leads; the other reports to it and hears whose turn it is.
+// Two targets side by side. One leads; the other reports to it. In turns: only one listens, and the leader says whose turn it is.
+// Together: both listen, and they tell each other when they placed a sound.
 // No input or output here. Times are uptime in ms, each target its own.
 #pragma once
+#include "sounds.h"
 #include <cstdint>
 #include <string>
 
@@ -13,6 +15,7 @@ public:
 
   uint32_t rev = 0;                           // rises with every change that the page shows
   int      shots = 1;                         // per turn; on the second: as the leader says
+  Sounds   sounds;
 
   explicit Link(uint32_t first_turn = 1) : turn_(first_turn ? first_turn : 1) {}
 
@@ -27,11 +30,15 @@ public:
   std::string report(const std::string& json, const std::string& name, int64_t now_ms);  // returns the answer
   bool give(bool mine);                       // someone taps: whose turn. False: nobody to give it to
   bool forget();                              // alone again. False: the second is still there
+  void set_together(bool on);                 // not on the second: it hears that from the leader
 
   // Both.
   void shot(bool placed, int64_t now_ms);
+  void doubt();                               // together: that last shot does not count after all
   void tick(int64_t now_ms, bool quiet);
   bool open() const { return open_; }
+  bool together() const { return together_; }
+  bool compares() const { return together_ && connected_ && (role_ != Role::Alone); }
   bool open_at(int64_t ms) const { return open_ && ((role_ != Role::Second) || (ms < lease_until_)); }
   std::string json() const;                   // for the page; "null" when alone
 
@@ -49,6 +56,8 @@ private:
   bool        loose_ = false;                 // leader: the second may still be listening
   int64_t     lease_until_ = 0;               // second
   uint32_t    finished_ = 0;                  // second: the last turn it completed
+  bool        together_ = false;
+  int64_t     green_until_ = 0;               // together: the last shot is shown so long
 
   void begin(uint32_t turn, bool mine);
   bool wants(int64_t now_ms) const;
