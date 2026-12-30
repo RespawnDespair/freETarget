@@ -104,6 +104,13 @@ class T(unittest.TestCase):
         self.assertFalse(near["full"] or far["full"])
         self.assertAlmostEqual(near["db"], near["expected"], delta=1.5)
 
+    def test_stick_on_the_other_side(self):
+        (wave, shot), = board(60, 1500, "INMP", loud=.5)
+        shot["result"].update(x=30, y=0, status="good")     # 30 mm naar rechts: dichter bij de ene, verder van de andere
+        near, far = report.loud(wave["mics"], shot, (100, -400))
+        self.assertAlmostEqual(near["dist"], math.hypot(70, 13), delta=.1)
+        self.assertAlmostEqual(far["dist"], math.hypot(430, 13), delta=.1)
+
     def test_one_of_the_two_missing(self):
         (wave, shot), = board(60, 1500, "INMP", loud=-.5)
         near, far = report.loud(wave["mics"], shot, (100, 400))

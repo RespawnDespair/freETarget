@@ -1,9 +1,10 @@
 """Rekent de golven van wave_test uit: hoe hard is de inslag boven de drempel, hoe snel zwelt hij aan,
 en hoe hard is de knal ervoor?
 
-python3 wave_report.py [logbestand.jsonl] [--frame 100] [--stok 400]
-Zonder bestand: het nieuwste uit shot_test/logs. --frame en --stok: hoeveel mm de twee INMP441 rechts van
-het hart van de kaart zitten (start.sh --inmp), op gelijke hoogte en even ver achter de kaart.
+python3 wave_report.py [logbestand.jsonl] [--frame 100] [--stok -400]
+Zonder bestand: het nieuwste uit shot_test/logs. --frame en --stok: hoeveel mm de twee INMP441 van het hart
+van de kaart zitten (start.sh --inmp), van voren gezien: rechts is plus, links is min. Op gelijke hoogte, en elk
+aan een andere kant, anders zit de ene in de weg voor de andere.
 Schrijft een tabel en, naast het logbestand, een .html met de tekeningen.
 """
 import argparse
@@ -221,7 +222,7 @@ def wired(waves):
     return statistics.mode(votes) if votes else None
 
 
-def main(path, places=(100.0, 400.0)):
+def main(path, places=(100.0, -400.0)):
     page = ["<!doctype html><meta charset=utf-8><title>Golven</title><style>body{font:15px system-ui;max-width:1000px;margin:2em auto;"
             "color:#222;background:#fff}svg{width:100%}text{font-size:11px;fill:#555}.g{stroke:#ddd}.d{stroke:#c33;stroke-dasharray:5 4}"
             ".e{stroke:#c33;stroke-width:1.5}.w{fill:none;stroke:#157;stroke-width:1.2}</style><h1>Golven</h1>"
@@ -257,7 +258,7 @@ if __name__ == "__main__":
     p = argparse.ArgumentParser()
     p.add_argument("log", nargs="?")
     p.add_argument("--frame", type=float, default=100.0)
-    p.add_argument("--stok", type=float, default=400.0)
+    p.add_argument("--stok", type=float, default=-400.0)
     a = p.parse_args()
     if not a.log and not logs:
         sys.exit("Nog geen logbestand")

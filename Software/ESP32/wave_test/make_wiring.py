@@ -145,8 +145,8 @@ for key, name, gpio, col, cname, gx, lane in GROUPS:
     ky(gx, name.upper(), f"GPIO {gpio}", f"{cname} → {gpio}", col, col, A0 if key == "Z" else None, "zoals nu" + (" + golf" if key == "Z" else ""))
 ky(KY5, "FRAME", "alleen A0", "A0 → GPIO 2", FACE, None, FACE, "optioneel: --face")
 
-for gx, title, lr, foot, note in ((INMP[0], "OP HET FRAME", BLACK, "L/R → GND", "--inmp, ± 10 cm rechts"),
-                                  (INMP[1], "OP DE STOK", RED, "L/R → 3V3", "--inmp, ± 40 cm rechts")):
+for gx, title, lr, foot, note in ((INMP[0], "OP HET FRAME", BLACK, "L/R → GND", "--inmp, ± 10 cm rechts van het hart"),
+                                  (INMP[1], "OP DE STOK", RED, "L/R → 3V3", "--inmp, ± 40 cm links van het hart")):
     rect(gx - 22, YMOD, 194, 180, "#2b2f7a", r=6)
     for k, (lab, c) in enumerate((("SCK", SCK), ("WS", WS), ("SD", SD), ("VDD", RED), ("GND", BLACK), ("L/R", lr))):
         wire([(gx + 30 * k, YTOP + 96), (gx + 30 * k, YMOD + 16)], c)
@@ -161,7 +161,7 @@ text(INMP[0] - 22, YMOD + 262, "In het echt zitten de zes pinnen in twee rijen v
 text(INMP[0] - 22, YMOD + 281, "volg de namen op het printje, niet de volgorde hier.", 14, "#555", "start")
 
 # het frame van voren, met de plek van de INMP441's ongeveer op schaal
-cx, cy = 230, 985
+cx, cy = 520, 985
 text(60, 790, "Waar hoort welke microfoon?", 18, anchor="start", weight="700")
 text(60, 812, "Van voren gezien, ongeveer op schaal", 15, "#555", "start")
 rect(cx - 70, cy - 70, 140, 140, "none", "#8b9097", 4, 20)
@@ -173,19 +173,19 @@ for key, sx, sy in (("N", -1, -1), ("O", 1, -1), ("Z", 1, 1), ("W", -1, 1)):
     add(f'<circle cx="{x}" cy="{y}" r="20" fill="{g[3]}" stroke="#fff" stroke-width="3"/>')
     text(x, y + 7, key, 19, "#fff", weight="700")
     text(x + (28 if sx > 0 else -28), y + 5, f"GPIO {g[2]}", 14, "#555", "start" if sx > 0 else "end")
-far = cx + 400
-add(f'<line x1="{cx + 104}" y1="{cy}" x2="{far - 18}" y2="{cy}" stroke="#8b9097" stroke-width="2" stroke-dasharray="6 5"/>')
+far = cx - 400
+add(f'<line x1="{cx - 80}" y1="{cy}" x2="{far + 18}" y2="{cy}" stroke="#8b9097" stroke-width="2" stroke-dasharray="6 5"/>')
 add(f'<line x1="{far}" y1="{cy}" x2="{far}" y2="{cy + 130}" stroke="#a9825a" stroke-width="8"/>')
 for x, a, b in ((cx + 100, "± 10 cm", "INMP441"), (far, "± 40 cm", "INMP441")):
     rect(x - 13, cy - 13, 26, 26, "#2b2f7a", "#fff", 5, 3)
-    text(x + (18 if x < far else 0), cy - 38, b, 14, "#2b2f7a", "start" if x < far else "middle", "700")
-    text(x + (18 if x < far else 0), cy - 20, a, 14, "#555", "start" if x < far else "middle")
-text((cx + far) / 2 + 50, cy + 20, "recht naar rechts, zelfde hoogte", 13, "#555")
-text((cx + far) / 2 + 50, cy + 37, "afstand vanaf het hart van de kaart", 13, "#555")
+    text(x + (18 if x > far else 0), cy - 38, b, 14, "#2b2f7a", "start" if x > far else "middle", "700")
+    text(x + (18 if x > far else 0), cy - 20, a, 14, "#555", "start" if x > far else "middle")
+text((cx + far) / 2 - 20, cy + 20, "recht naar links, zelfde hoogte", 13, "#555")
+text((cx + far) / 2 - 20, cy + 37, "vrij zicht op de achterkant van de kaart", 13, "#555")
 text(far, cy + 150, "stok, los van het frame", 13, "#555")
 text(60, 1190, "De vier KY-037 blijven zitten zoals ze zaten. In de proef bleken noord en oost omgewisseld; het schotscherm onthoudt dat en rekent het goed. "
      "Haal de voeding eraf terwijl je draden aansluit.", 15, "#555", "start")
-text(60, 1212, "Korte draden naar de INMP441: tot ongeveer 30 cm. Zet het breadboard daarom tussen het frame en de stok, uit de baan van het schot.", 15, "#555", "start")
+text(60, 1212, "Korte draden naar de INMP441: tot ongeveer 30 cm. Zet het breadboard daarom onder het frame, iets naar links, uit de baan van het schot.", 15, "#555", "start")
 
 Path(__file__).with_name("wiring.svg").write_text(
     f'<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 {W} {H}" width="{W}" height="{H}" '
