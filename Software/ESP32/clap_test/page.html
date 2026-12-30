@@ -1,0 +1,49 @@
+<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Klaptest</title>
+<style>
+:root{color-scheme:light;--bg:#f6f6f5;--s:#fff;--t:#191919;--t2:#666;--g:#e4e4e2;--a:#257de0;--b:#f47230}
+@media(prefers-color-scheme:dark){:root{color-scheme:dark;--bg:#101010;--s:#191919;--t:#efefef;--t2:#9c9c9c;--g:#303030;--a:#338ced;--b:#e76624}}
+*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--t);font:15px/1.45 system-ui,sans-serif}
+main{max-width:1060px;margin:auto;padding:24px 20px 48px}h1{font-size:18px;margin:0 0 2px}p{margin:0;color:var(--t2)}
+.card{background:var(--s);border-radius:10px;padding:18px 20px;margin-top:16px}
+.big{font-size:34px;font-weight:650;line-height:1.2;color:var(--t);font-variant-numeric:tabular-nums}
+.row{display:flex;gap:8px;align-items:center;justify-content:space-between;flex-wrap:wrap}
+button{font:inherit;border:1px solid var(--g);background:none;color:var(--t);border-radius:7px;padding:5px 12px;cursor:pointer}button[aria-pressed=true]{background:var(--t);color:var(--s)}
+.dot{display:inline-block;width:10px;height:10px;border-radius:50%;margin-right:6px}
+svg{display:block;width:100%;height:auto;touch-action:none}text{fill:var(--t2);font-size:12px}
+.w{overflow-x:auto}table{width:100%;border-collapse:collapse;font-variant-numeric:tabular-nums}th,td{text-align:right;padding:7px 10px;border-bottom:1px solid var(--g);white-space:nowrap}th{font-weight:500;color:var(--t2)}th:first-child,td:first-child,th:nth-child(2),td:nth-child(2){text-align:left}
+tbody tr{cursor:pointer}tbody tr.on{background:var(--bg);font-weight:600}
+</style><main><div class="row"><div><h1>Klaptest met twee INMP441</h1><p id="link"></p></div></div>
+<div class="card"><p id="which">Wacht op de eerste klap</p><div class="big" id="big">Klap maar in je handen</div><p id="sub"></p></div>
+<div class="card"><div class="row"><p>Geluidsgolf, in procenten van het hoogste dat de microfoon aankan</p><div><button id="near" aria-pressed="true">Aankomst</button> <button id="all" aria-pressed="false">Hele klap</button></div></div>
+<svg id="plot" viewBox="0 0 1000 470" role="img" aria-label="Golf van beide microfoons"></svg><p id="tip">&nbsp;</p></div>
+<div class="card w"><table><thead><tr><th>Klap</th><th>Eerst bij</th><th>Tijdverschil</th><th>Afstandsverschil</th><th>Piek L</th><th>Piek R</th></tr></thead><tbody id="rows"></tbody></table></div></main>
+<script>
+const $=i=>document.getElementById(i),N=['L (GND)','R (3V3)'],C=['var(--a)','var(--b)'],f=(v,d)=>v.toFixed(d).replace('.',',');
+let D=[],pick=null,near=true,X;
+const first=c=>Math.abs(c.ms)<.06?'gelijk':N[c.ms>0?0:1];
+function draw(){const c=pick?D.find(d=>d.nr===pick):D[D.length-1];if(!c)return;
+ const f0=c.ms>0?0:1;$('which').textContent='Klap '+c.nr+', '+c.time;
+ $('big').textContent=first(c)==='gelijk'?'Vrijwel tegelijk':first(c)+' hoort hem '+f(Math.abs(c.ms),2)+' ms eerder';
+ $('sub').textContent='Afstandsverschil '+f(Math.abs(c.cm),1)+' cm'+(c.like<.6?'. Let op: de twee golven lijken weinig op elkaar, deze klap is minder zeker':'');
+ const mid=Math.min(...c.at),x0=near?mid-1:-1000*c.before/c.rate,x1=near?mid+4:1000*(c.wave[0].length-c.before)/c.rate,l=52,r=990;
+ const sx=t=>l+(t-x0)/(x1-x0)*(r-l),i0=Math.max(0,Math.floor(x0*c.rate/1000+c.before)),i1=Math.min(c.wave[0].length-1,Math.ceil(x1*c.rate/1000+c.before));
+ let m=5;c.wave.forEach(w=>{for(let i=i0;i<=i1;i++)m=Math.max(m,Math.abs(w[i]))});m=[5,10,20,50,100].find(v=>v>=m)||100;
+ let h='<defs><clipPath id="cp"><rect x="'+l+'" y="0" width="'+(r-l)+'" height="440"/></clipPath></defs>';
+ c.wave.forEach((w,k)=>{const y0=118+k*218,sy=v=>y0-v/m*88;
+  [-m,0,m].forEach(v=>h+=`<line x1="${l}" x2="${r}" y1="${sy(v)}" y2="${sy(v)}" stroke="var(--g)"/><text x="${l-8}" y="${sy(v)+4}" text-anchor="end">${v}%</text>`);
+  let p='';for(let i=i0;i<=i1;i++)p+=(p?'L':'M')+sx((i-c.before)*1000/c.rate).toFixed(1)+' '+sy(w[i]).toFixed(1);
+  h+=`<path d="${p}" fill="none" stroke="${C[k]}" stroke-width="2" stroke-linejoin="round" clip-path="url(#cp)"/><circle cx="${l+6}" cy="${y0-101}" r="5" fill="${C[k]}"/><text x="${l+17}" y="${y0-97}" style="fill:var(--t);font-size:14px">${N[k]}</text>`;
+  const a=sx(c.at[k]);h+=`<line x1="${a}" x2="${a}" y1="${y0-88}" y2="${y0+88}" stroke="var(--t)" stroke-dasharray="4 3"/>`+(near?`<text x="${a-6}" y="${y0-76}" text-anchor="end" style="fill:var(--t)">komt aan</text>`:'')});
+ if(near&&first(c)!=='gelijk'){const a=sx(Math.min(...c.at)),b=sx(Math.max(...c.at));h+=`<line x1="${a}" x2="${b}" y1="219" y2="219" stroke="var(--t)" stroke-width="2"/><text x="${b+8}" y="223" style="fill:var(--t);font-size:14px;font-weight:600">${f(Math.abs(c.ms),2)} ms</text>`}
+ const st=near?1:5;for(let t=Math.ceil((near?0:x0+mid*0)/st)*st+(near?-1:0);t<=(near?4:x1);t+=st){const q=sx(near?t+mid:t);h+=`<text x="${q}" y="446" text-anchor="middle">${t}</text>`}
+ h+=`<text x="${(l+r)/2}" y="465" text-anchor="middle">milliseconden${near?' na de eerste aankomst':''}</text><line id="ch" y1="20" y2="430" stroke="var(--t2)" visibility="hidden"/>`;
+ $('plot').innerHTML=h;X={c,x0,x1,l,r,sx,mid};
+ $('rows').innerHTML=D.slice().reverse().map(d=>`<tr data-n="${d.nr}" class="${d.nr===c.nr?'on':''}"><td>${d.nr}</td><td>${first(d)}</td><td>${f(Math.abs(d.ms),2)} ms</td><td>${f(Math.abs(d.cm),1)} cm${d.like<.6?' ?':''}</td><td>${f(d.peak[0],1)} dB</td><td>${f(d.peak[1],1)} dB</td></tr>`).join('')}
+$('plot').onpointermove=e=>{if(!X)return;const b=$('plot').getBoundingClientRect(),px=(e.clientX-b.left)/b.width*1000,{c}=X;if(px<X.l||px>X.r)return;
+ const i=Math.round((X.x0+(px-X.l)/(X.r-X.l)*(X.x1-X.x0))*c.rate/1000+c.before);if(!(i in c.wave[0]))return;const t=(i-c.before)*1000/c.rate,q=X.sx(t),h=$('ch');h.setAttribute('x1',q);h.setAttribute('x2',q);h.setAttribute('visibility','visible');
+ $('tip').textContent=f(t-(near?X.mid:0),2)+' ms:  '+N[0]+' '+f(c.wave[0][i],1)+'%,  '+N[1]+' '+f(c.wave[1][i],1)+'%'};
+$('plot').onpointerleave=()=>{$('tip').innerHTML='&nbsp;';const h=$('ch');h&&h.setAttribute('visibility','hidden')};
+$('rows').onclick=e=>{const r=e.target.closest('tr');if(r){pick=+r.dataset.n;draw()}};
+for(const b of['near','all'])$(b).onclick=()=>{near=b==='near';$('near').setAttribute('aria-pressed',near);$('all').setAttribute('aria-pressed',!near);draw()};
+async function poll(){try{const d=await(await fetch('/data')).json();$('link').textContent=d.state.link==='ok'?'Het bord luistert':'Bord: '+d.state.link;if(d.claps.length!==D.length){D=d.claps;pick=null;draw()}}catch{$('link').textContent='Het meetprogramma op de computer is gestopt'}setTimeout(poll,500)}poll();
+</script></html>
