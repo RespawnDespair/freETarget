@@ -3,9 +3,11 @@ A large screen to read from where you shoot is at http://localhost:8766/screen
 
 waves.py <serial port | sessions/x.jsonl> [web port] [--quiet]      --quiet: does not say the shots (only a Mac does)
 
-threshold: per microphone the moment the impact passes a tenth of its peak, worked out between two samples.
+threshold: per microphone the moment the impact passes a tenth of its peak, worked out between two samples. A pellet overloads all four,
+           and some 5 ms of softer sound comes before it: then it is the first time the wave goes down past about half of the full
+           scale. Five levels are tried. When one is wrong the four disagree, so the middle of those that agree is taken.
 slide:     the start of the impact of one microphone is slid along that of another until they fit; all six pairs count.
-Seen from the front, x to the right, y up, in mm from the centre.
+Seen from the front, x to the right, y up, in mm from the centre of the card.
 """
 import json, math, pathlib, queue, shutil, subprocess, sys, threading, time, http.server
 import numpy as np
@@ -13,19 +15,21 @@ HERE = pathlib.Path(__file__).parent
 CORNER = {'N': (-1, 1), 'E': (1, 1), 'S': (1, -1), 'W': (-1, -1)}
 DEFAULTS = dict(places='NESW',                       # where microphones 1, 2, 3 and 4 are
                 distance=[130.0] * 4,                # from the centre to the hole of each, along the card
-                z=13.0, temp=5.0)                    # from the card back to the holes; degrees outside
+                z=13.0, temp=5.0,                    # from the card back to the holes; degrees outside
+                card=[0.0, 0.0])                     # where the middle of the card is, from the middle between the microphones
+NAME = dict(N='noord', E='oost', S='zuid', W='west')
 UP = 16                                              # points between two samples
 GOOD, FAIR = 1.5, 4.0                                # mm that the four may disagree, as in shot_analysis.py
 OPENING = 75.0
 
 def speed(s): return (331.3 + .606 * s['temp']) / 1000   # mm per microsecond
-def mics(s): return [(CORNER[p][0] * d / math.sqrt(2), CORNER[p][1] * d / math.sqrt(2), s['z']) for p, d in zip(s['places'], s['distance'])]
+def mics(s): return [(CORNER[p][0] * d / math.sqrt(2) - s['card'][0], CORNER[p][1] * d / math.sqrt(2) - s['card'][1], s['z']) for p, d in zip(s['places'], s['distance'])]
 def ranges(s, x, y): return [math.sqrt((x - a) ** 2 + (y - b) ** 2 + z * z) for a, b, z in mics(s)]
 
 def checked(s):
-    out = dict(places=str(s['places']), distance=[float(v) for v in s['distance']], z=float(s['z']), temp=float(s['temp']))
-    if sorted(out['places']) != sorted('NESW') or len(out['distance']) != 4: raise ValueError('every place once')
-    if not all(50 <= d <= 400 for d in out['distance']) or not 0 <= out['z'] <= 100 or not -30 <= out['temp'] <= 50: raise ValueError('out of range')
+    out = dict(places=str(s['places']), distance=[float(v) for v in s['distance']], z=float(s['z']), temp=float(s['temp']), card=[float(v) for v in s.get('card', [0, 0])])
+    if sorted(out['places']) != sorted('NESW') or len(out['distance']) != 4 or len(out['card']) != 2: raise ValueError('every place once')
+    if not all(50 <= d <= 400 for d in out['distance']) or not 0 <= out['z'] <= 100 or not -30 <= out['temp'] <= 50 or not all(-50 <= v <= 50 for v in out['card']): raise ValueError('out of range')
     return out
 
 def locate(s, d):
@@ -51,6 +55,22 @@ def without_wind(w, rate):                           # the same filter on all fo
 def finer(x):
     n = x.shape[1]; X = np.fft.rfft(x); return np.fft.irfft(X, n * UP) * UP
 
+def disturbance(raw):                                # a wire that moves is heard by one or two microphones, a shot by all: which ones
+    loud = [m for m, v in enumerate(raw['wave']) if 20 * math.log10(max(max(v), -min(v), 1) / 32768) + 120 > 85]
+    return loud if len(loud) < 3 else []
+
+def overloaded(x, s, c, other):                      # the start at each microphone, in points of x
+    found = []
+    for level in (.35, .4, .45, .5, .55):
+        below = x < -level * 32768
+        if not below.any(1).all(): continue
+        i = np.maximum(below.argmax(1), 1); m = np.arange(4); t = i - (x[m, i] + level * 32768) / np.minimum(x[m, i] - x[m, i - 1], -1e-9)
+        found.append((locate(s, t * c), t))
+    if not found: return other
+    agree = [f for f in found if f[0]['residual'] <= FAIR] or [min(found, key=lambda f: f[0]['residual'])]
+    x0, y0 = (np.median([f[0][k] for f in agree]) for k in 'xy')
+    return min(agree, key=lambda f: math.hypot(f[0]['x'] - x0, f[0]['y'] - y0))[1]
+
 def analyse(raw, s):
     rate, ms = raw['rate'], raw['rate'] / 1000
     whole = np.array(raw['wave'], float); w = without_wind(whole, rate); n = w.shape[1]
@@ -58,7 +78,10 @@ def analyse(raw, s):
     top = int(power.argmax())                        # the impact is the loudest; the blast of the gun comes earlier
     loud = power > power[top] * .01; begin = top     # a card rings on, and can be loudest some ms after it was hit
     while begin > max(0, top - int(8 * ms)) and loud[max(0, begin - int(ms)):begin].any(): begin -= 1
-    a = max(0, min(begin - int(ms / 2), top - int(3 * ms), n - int(6 * ms))); part = w[:, a:a + int(6 * ms)]
+    pellet = np.abs(whole).max(1).min() >= 32768 * 10 ** (-1 / 20)     # all four within 1 dB of the full scale
+    if pellet:
+        from_ = max(0, top - int(15 * ms)); begin = from_ + int((w[:, from_:top + int(3 * ms)].min(0) < -16384).argmax())
+    a = max(0, min(begin - int(ms / 2), top - int(3 * ms), n - int(6 * ms))) if not pellet else max(0, min(begin - int(ms), n - int(6 * ms))); part = w[:, a:a + int(6 * ms)]
     quiet = w[:, max(0, a - int(3 * ms)):a + 1]; fine = finer(part); size = np.abs(fine)
     lo = int(.5 * ms * UP); hi = int(4.5 * ms * UP); times = []
     for m in range(4):
@@ -66,6 +89,7 @@ def analyse(raw, s):
         i = lo + int((size[m, lo:hi] > level).argmax()); b, c = size[m, i - 1], size[m, i]
         times.append((i - (c - level) / max(c - b, 1e-9)) if c > b else float(i))
     times = np.array(times); c = speed(s) * 1e6 / rate / UP
+    if pellet: times = overloaded(fine[:, lo:hi], s, c, times - lo) + lo
     long, reach, before = int(.5 * ms * UP), int(.12 * ms * UP), int(.15 * ms * UP)
     gap, like = np.zeros((4, 4)), []
     for m in range(4):
@@ -135,6 +159,10 @@ def save(row):
             with open(session, 'a') as f: f.write(json.dumps(row) + '\n')
 
 def keep(raw):                                       # first save what was heard, then work it out
+    wrong = disturbance(raw)
+    if wrong:
+        save(dict(raw, time=time.strftime('%H:%M:%S'), card=state['card'], disturbance=wrong)); names = ' en '.join(NAME[settings['places'][m]] for m in wrong)
+        state['note'] = 'Storing bij %s, telt niet mee. Beweegt er een draad?' % names; speech.put('Storing bij %s, telt niet mee' % names); print('disturbance', wrong, flush=True); return
     with lock: raw.update(time=time.strftime('%H:%M:%S'), card=state['card'], n=number(state['card']))
     save(raw)
     try: add(raw); state['note'] = ''; speech.put(words(brief()['shots'][-1]))
@@ -203,7 +231,7 @@ def replay(name):
         row = json.loads(line)
         if 'settings' in row: settings = checked(row['settings'])
         elif 'slipped' in row and shots: shots[-1][0]['slipped'] = shots[-1][1]['slipped'] = True
-        elif 'wave' in row: add(row)
+        elif 'wave' in row and not disturbance(row): add(row)
         elif 'damaged' in row: lost[row['card']] = row['damaged']
         elif 'card' in row: state['card'] = row['card']
 

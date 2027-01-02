@@ -125,6 +125,31 @@ class Waves(unittest.TestCase):
         x, y = waves.mics(SET)[2][:2]
         a = waves.analyse(shots(board(sound([(1.2, x * 1.5, y * 1.5)], 3.0)))[0], SET); self.assertEqual(a['first'], 2); self.assertEqual(a['slide']['status'], 'bad')
 
+    def test_first_real_shots(self):                # 2 January 2027; the first two are a wire that moved. Holes read from a photo
+        d = np.load(HERE / 'shots_20270102.npz'); put = dict(SET, z=8.5)
+        raw = [dict(nr=i + 1, rate=RATE, before=960, wave=w.tolist()) for i, w in enumerate(d['wave'])]
+        self.assertEqual([waves.disturbance(r) for r in raw], [[2, 3], [2, 3], [], [], []])
+        for r, (x, y) in zip(raw[2:], d['hole'][2:]):
+            with self.subTest(nr=r['nr']): a = waves.analyse(r, put)['threshold']; self.near(a, x, y, 4); self.assertEqual(a['status'], 'good')
+
+    def test_shots_against_the_card(self):          # the third series: holes measured from the edges of the card, in a photo
+        d = np.load(HERE / 'shots_20270102b.npz'); put = dict(SET, z=8.5, temp=5., card=[-.4, 2.6])
+        for i, (w, (x, y)) in enumerate(zip(d['wave'], d['hole'])):
+            with self.subTest(shot=i + 1): a = waves.analyse(dict(nr=i, rate=RATE, before=960, wave=w.tolist()), put)['threshold']; self.near(a, x, y, 1)
+
+    def test_card_beside_the_middle(self):
+        raw = shots(board(sound([(1.2, 30, -12)], 3.0)))[0]; self.near(waves.analyse(raw, dict(SET, card=[-2, 5]))['threshold'], 32, -17, 2.5)
+        self.assertEqual(waves.checked({k: v for k, v in SET.items() if k != 'card'})['card'], [0, 0])      # settings of before
+        with self.assertRaises(ValueError): waves.checked(dict(SET, card=[0, 60]))
+
+    def test_disturbance_takes_no_number(self):
+        d = np.load(HERE / 'shots_20270102.npz'); waves.session = Path(TMP.name) / 'wire.jsonl'
+        self.addCleanup(lambda: (waves.shots.clear(), waves.lost.clear(), setattr(waves, 'session', None), waves.state.update(card=1, note='')))
+        waves.shots.clear(); waves.lost.clear()
+        for w in d['wave'][1:3]: waves.keep(dict(nr=1, rate=RATE, before=960, wave=w.tolist()))
+        self.assertEqual([v['n'] for v in waves.brief()['shots']], [1]); rows = [json.loads(l) for l in waves.session.read_text().splitlines()]
+        self.assertEqual([r.get('n') for r in rows], [None, 1]); self.assertEqual(rows[0]['disturbance'], [2, 3])
+
     def test_cards_are_kept_apart(self):
         raw = shots(board(sound([(1.2, 30, -12)], 3.0)))[0]; file = Path(TMP.name) / 'session.jsonl'; waves.session = file; waves.shots.clear(); waves.state['card'] = 1
         self.addCleanup(lambda: (waves.shots.clear(), setattr(waves, 'session', None), waves.state.update(card=1)))

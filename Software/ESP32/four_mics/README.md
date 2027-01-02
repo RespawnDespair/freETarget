@@ -59,6 +59,18 @@ Fifteen taps with a pen on the card, compared with marks read from a photo: with
 within 2 mm. Three were 2.9, 4.4 and 5.2 mm off; the pen ran dry around the last two, so those marks may be wrong. One tap failed: the pen
 bounced and hit harder 10 ms later. Sliding did worse, with a median of 2.7 mm and 11.4 mm at most.
 
-Not yet shot at. The taps came to 118 dB and the microphone stops at 120 dB, so a pellet may overload it.
+The same day in a shed, with pellets. They overload all four microphones, and some 5 ms of softer sound comes before the impact. The start is
+still sharp: the wave goes down past half of the full scale. That rule was chosen on the first three shots and then tried on ten more.
+
+Five shots on a fresh card, at least 2 cm apart, compared with the holes measured from the edges of the card in a photo: 2.3 to 2.9 mm off,
+all the same way, because the card hangs 2.6 mm above the middle between the microphones. With that filled in as the middle of the card,
+0.3 to 0.6 mm (each with the shift of the other four: 0.5 mm at most). The speed of sound was taken at 5 degrees; it was 4 in
+the shed. At 20 degrees the error after the shift is 1.0 mm instead of 0.3 mm (root mean square), so fill in the temperature.
+
+Not solved: in the second series three shots landed close together in the black and one of the holes belongs to no measured place, so one
+was some 8 mm off while the four agreed. The card may have been torn there already. The holes were not numbered.
+
+Afterwards the one level became five, of which the middle is taken, because one fixed level had little room. That was done on these shots
+too. The first and the third series are in `tests/shots_20270102*.npz`.
 
 Tests: `uv run --with numpy python tests/test_waves.py` runs the real sketch on simulated sound.
