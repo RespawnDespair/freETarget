@@ -8,7 +8,8 @@ import { scoreOf } from './shoot.js';
 import { button, confirm, field, fill, gently, h, number, parse, t, toast } from './ui.js';
 import { editWeapon, weaponButton, weaponOf } from './weapons.js';
 
-const TEST_FRAME = { SENSOR: 260, Z_OFFSET: 13, OPENING: 130, ROUND: false, MIC_ORDER: 'ENSW' };
+// The test frame belongs to the kind of microphone: each was wired and mounted in its own way (the same numbers as Settings::use_mic).
+const TEST_FRAMES = { 'INMP441': { SENSOR: 260, Z_OFFSET: 8.5, OPENING: 130, ROUND: false, MIC_ORDER: 'NESW' }, 'KY-037': { SENSOR: 260, Z_OFFSET: 13, OPENING: 130, ROUND: false, MIC_ORDER: 'ENSW' } };
 const BOX = { SENSOR: 260, Z_OFFSET: 13, OPENING: 140, ROUND: false, MIC_ORDER: 'NESW' };
 
 const LINE_MM = 25;                            // as in settings.cpp: farther from half of SENSOR does not count
@@ -125,7 +126,7 @@ export function showSettings(app, main) {
   }
 
   function frame() {
-    const s = app.state.settings, same = (f) => Object.entries(f).every(([k, v]) => s[k] === v), measured = Object.keys(NO_LINES).some((k) => s[k] > 0);
+    const s = app.state.settings, test = TEST_FRAMES[s.MIC] ?? TEST_FRAMES['KY-037'], same = (f) => Object.entries(f).every(([k, v]) => s[k] === v), measured = Object.keys(NO_LINES).some((k) => s[k] > 0);
     const use = (values) => () => {
       const send = async () => { if (await app.act('set', same(values) ? values : { ...values, ...NO_LINES })) toast(t('saved')); };
       if (measured && !same(values)) confirm(t('other_frame_sure'), t('other_frame'), send); else send();
@@ -133,7 +134,7 @@ export function showSettings(app, main) {
     const order = h('input', { value: s.MIC_ORDER, maxlength: 4, autocapitalize: 'characters', autocomplete: 'off', 'data-key': 'order',
       onchange: async () => { if (await app.act('set', { MIC_ORDER: order.value.trim().toUpperCase() })) toast(t('saved')); else order.value = s.MIC_ORDER; } });
     return section(t('frame'), hint(t('frame_hint')),
-      h('div', { class: 'row' }, button(t('test_frame'), use(TEST_FRAME), { 'aria-pressed': String(same(TEST_FRAME)) }), button(t('box'), use(BOX), { 'aria-pressed': String(same(BOX)) })),
+      h('div', { class: 'row' }, button(t('test_frame'), use(test), { 'aria-pressed': String(same(test)) }), button(t('box'), use(BOX), { 'aria-pressed': String(same(BOX)) })),
       setting('SENSOR', t('sensor')), setting('Z_OFFSET', t('depth')), setting('OPENING', t('opening')),
       h('label', { class: 'check wide' }, h('input', { type: 'checkbox', checked: s.ROUND, 'data-key': 'round', onchange: (e) => app.act('set', { ROUND: e.target.checked }) }), t('round')), field(t('order'), order), ...lines(measured));
   }
@@ -159,7 +160,7 @@ export function showSettings(app, main) {
       target: () => [section(t('microphones'), button(t('test_mics'), () => app.go('mics'))),
         section(t('align'), hint(t('align_hint')), counted < 5 && hint(t('align_needs', { n: counted })), button(t('align'), () => app.go('align'), { disabled: counted < 5 }),
           h('div', { class: 'grid' }, setting('X_OFFSET', t('x_offset')), setting('Y_OFFSET', t('y_offset'))), hint(t('accuracy_hint'))),
-        frame(), wifi(), beside(), hint(t('version', { v: s.version }))],
+        frame(), wifi(), beside(), hint(t('version', { v: s.version, mic: s.settings.MIC }))],
     };
     card ??= me.card.id;
     if (!app.cards.has(card)) card = app.cards.keys().next().value;

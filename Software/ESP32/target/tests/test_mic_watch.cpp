@@ -49,4 +49,15 @@ TEST(alone)
   CHECK(w.mic[2].missing == 1 && w.silent() == 0);
 }
 
+TEST(soft_sounds_are_no_missed_shots)
+{
+  MicWatch w;
+  Verdict  v = heard(0b1101);
+  v.outcome = Outcome::Ignored, v.nearest = 2;
+  w.add(v), w.add(v), w.add(v);
+  CHECK(w.soft == 3 && w.nearest == 2 && w.silent() == 0 && w.mic[1].missing == 0 && w.mic[0].last_pulses == 100);
+  w.add(heard(0b1101));
+  CHECK(w.soft == 3 && w.nearest == -1);
+}
+
 RUN_TESTS()

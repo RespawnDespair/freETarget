@@ -2,6 +2,7 @@
 #include "core/target.h"
 #include "core/json_codec.h"
 #include <chrono>
+#include <cstdlib>
 #include <iostream>
 #include <sstream>
 
@@ -18,7 +19,9 @@ int main(int argc, char** argv)
     cards.push_back({argv[i], argv[i + 1]});
   }
   auto start = std::chrono::steady_clock::now();
-  Target t(store, cards, (uint32_t)(start.time_since_epoch().count() / 1000 % 1000000000));
+  const char* mic = getenv("MIC");
+  bool ky = mic && std::string(mic) == MIC_KY037_NAME;
+  Target t(store, cards, (uint32_t)(start.time_since_epoch().count() / 1000 % 1000000000), ky ? MIC_KY037_NAME : MIC_INMP441_NAME);
   t.load();
   std::string line;
   while ( std::getline(std::cin, line) )
@@ -86,7 +89,8 @@ int main(int argc, char** argv)
       Verdict v;
       in >> outcome >> reason >> v.x >> v.y >> heard >> ago;
       v.outcome = (Outcome)outcome, v.reason = (Reason)reason, v.residual = 0.7, v.heard = v.first = (uint8_t)heard;
-      for (int i = 0; i != 4; i++) v.pulses[i] = (heard >> i & 1) ? 40 + 9 * i : 0;
+      for (int i = 0; i != 4; i++) v.pulses[i] = ky ? ((heard >> i & 1) ? 40 + 9 * i : 0) : (heard >> i & 1) ? 119 : 60;
+      if ( !ky && heard ) v.nearest = (int8_t)__builtin_ctz(heard);
       std::cout << (t.sound(v, t.session.tag(), up - ago) ? "{\"ok\":true}" : "{\"ok\":false}");
       t.tick(up, 0);
     }

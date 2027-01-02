@@ -2,7 +2,10 @@
 
 Status: **approved by Jelle** (28 December 2026), with one change made at approval: each shooter has their own card.
 
-Own firmware for an acoustic air-rifle target: an ESP32-S3 with four KY-037 microphones, its own
+**Changed on 2 January 2027** (decided by Jelle): the INMP441 is the standard microphone, the KY-037 stays as a second build. See
+[INMP441 microphones](#inmp441-microphones). Where this document describes measuring, it means the KY-037.
+
+Own firmware for an acoustic air-rifle target: an ESP32-S3 with four microphones, its own
 WiFi hotspot and a phone page. The housing is a separate project (`e-target` in the workshop-designs
 repository); this document only covers what runs on the board and on the phone.
 
@@ -142,6 +145,51 @@ recording from 27 and 28 December, the C++ and Python versions give the same out
 The recordings are copied into this repository, so others can run the tests.
 
 Known limit: a pellet through the plastic edge of the card holder was once reported as good, about 2 cm off. Four microphones cannot always see that.
+
+### INMP441 microphones
+
+Decided by Jelle on 2 January 2027, after six series of shots with `Software/ESP32/four_mics`. Nothing to tune, and a recording of the sound itself
+instead of only the moments at which an output switched. `build.sh` makes this version; `build.sh --ky037` makes the other one.
+
+| | INMP441 | KY-037 |
+|---|---|---|
+| Listening | `measure_i2s.cpp` | `measure.cpp` |
+| Judging | `waves.cpp`, after `four_mics/waves.py` | `analysis.cpp`, after `shot_test/shot_analysis.py` |
+| Least squares, outcome from the residual, inside the opening | `geometry.h` | the same |
+| Everything after that: cards, score, two targets, page | the same | the same |
+
+**Listening.** SCK on GPIO 15 and WS on 16 for all four, data of N and E on 17, of S and W on 18. 48 kHz, 20 ms before and 60 ms after the first
+loud moment.
+
+- One I2S controller takes two microphones. The second one runs on the clock of the first but can start some samples later, and one sample is 7 mm.
+  So at the start and after every sound both listen to the wire of N and E for a moment; equal to the last bit gives the difference. Changed since
+  the last time? Then that sound has no position.
+- SCK and WS need the highest output strength. At the normal one two of the four gave noise.
+- The interrupt keeps the last 171 ms and must stay in internal memory, because it also runs while the flash is being written.
+
+**Judging.** A pellet overloads all four, and some 5 ms of softer sound comes before the impact.
+
+1. At least 118 dB at all four, or it is no shot. 29 shots gave 119 dB or more everywhere; everything else stayed under 115 at the softest of the four,
+   taps with a pen up to 118. Three at shot strength and the fourth silent: a shot without a position, so that a broken microphone is noticed.
+2. Low tones out (under 480 Hz). The start is the first time the wave goes down past about half of the full scale.
+3. That is done at five levels, 0.35 to 0.55. The middle of the levels at which the four agree within 1.5 mm; if there are none, within 4 mm.
+4. Do they agree at no level? Then each microphone in turn may take its next wave. It counts only if exactly one microphone explains it, and is marked
+   corrected. Choosing freely between waves is not allowed: some wrong place then nearly always fits.
+
+Step 3 was made stricter while building this: a ricochet beside the card sat on the edge of becoming a corrected hit 30 mm away from where two levels placed it.
+It now stays without a position, also when the same recording is up to 9% softer.
+
+**Requirement:** the same outcome as `waves.py` for every recording of 2 January, and places within 0.3 mm on the card. Not equal, because an overloaded
+microphone also gives tones near the highest that 48 kHz can hold, and the two versions fill in between the samples in another way.
+
+**Another kind of microphone on the same board:** the target remembers for which kind the settings were made. At the first start with the other kind it sets the
+corner order and the depth of the test frame for that kind, and clears Align and what was measured per microphone. Cards, shooters and history stay.
+
+**Depth.** The INMP441 shots were all worked out with 8.5 mm from card to sound hole, on the test frame. The drawing of the adapters says 13.
+It hardly matters: with 13 the same 20 shots come out just as close to their holes, 0.9 mm on average either way. The depth in the box has not been measured.
+
+**For the main circuit board:** it needs four pins for these microphones. In the design of the box 16, 17 and 18 are taken by the light, the button and the
+temperature sensor, so the pins there will differ from the test frame. Any free pin will do.
 
 ### States
 

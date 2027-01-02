@@ -10,7 +10,7 @@ threshold: per microphone the moment the impact passes a tenth of its peak, work
 slide:     the start of the impact of one microphone is slid along that of another until they fit; all six pairs count.
 Seen from the front, x to the right, y up, in mm from the centre of the card.
 """
-import json, math, pathlib, queue, shutil, subprocess, sys, threading, time, http.server
+import base64, json, math, pathlib, queue, shutil, subprocess, sys, threading, time, http.server
 import numpy as np
 HERE = pathlib.Path(__file__).parent
 CORNER = {'N': (-1, 1), 'E': (1, 1), 'S': (1, -1), 'W': (-1, -1)}
@@ -69,11 +69,11 @@ def overloaded(x, s, c, other):                      # the start at each microph
         i = np.maximum(below.argmax(1), 1); m = np.arange(4); t = i - (x[m, i] + level * 32768) / np.minimum(x[m, i] - x[m, i - 1], -1e-9)
         found.append((locate(s, t * c), t))
     if not found: return other, None
-    agree = [f for f in found if f[0]['residual'] <= FAIR] or [min(found, key=lambda f: f[0]['residual'])]
+    agree = next((a for a in ([f for f in found if f[0]['residual'] <= most] for most in (GOOD, FAIR)) if a), [min(found, key=lambda f: f[0]['residual'])])
     x0, y0 = (np.median([f[0][k] for f in agree]) for k in 'xy')
     best, t = min(agree, key=lambda f: math.hypot(f[0]['x'] - x0, f[0]['y'] - y0))
     if best['residual'] <= GOOD: return t, None
-    # One microphone can take a loud wave just before the impact. Its next wave counts only if that makes the four agree, and for one
+    # At no level the four agree. One microphone can take a loud wave just before the impact. Its next wave counts only if that makes the four agree, and for one
     # microphone only: with more freedom some wrong place nearly always fits.
     below = x < -.45 * 32768; later = []
     if not below.any(1).all(): return t, None
@@ -243,11 +243,17 @@ def listen(port):
                     elif kind == 'text': print(what[:120], flush=True)
         except (OSError, serial.SerialException) as e: state['link'] = 'verbinding kwijt'; state['level'] = None; reader.head = None; time.sleep(1)
 
+def from_target(row):                                # a recording that the phone page of the target saved: 16 bits, the microphones taking turns
+    global settings
+    if settings['places'] != row['mapping']: settings = dict(settings, places=row['mapping'])
+    return dict(row, wave=np.frombuffer(base64.b64decode(row['wave']), '<i2').reshape(-1, 4).T.tolist())
+
 def replay(name):
     global settings
     state['link'] = 'opname'
     for line in pathlib.Path(name).read_text().splitlines():
         row = json.loads(line)
+        if row.get('kind') == 'wave': row = from_target(row)
         if 'settings' in row: settings = checked(row['settings'])
         elif 'slipped' in row and shots: shots[-1][0]['slipped'] = shots[-1][1]['slipped'] = True
         elif row.get('soft'): state['soft'] += 1

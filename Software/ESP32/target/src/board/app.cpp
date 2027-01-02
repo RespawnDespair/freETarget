@@ -13,17 +13,24 @@
 #include "esp_system.h"
 #include "esp_timer.h"
 
+#ifdef MIC_KY037
+#define MICROPHONE  MIC_KY037_NAME
 #define MAX_CHANGES 6000
 #ifdef PLAYBACK
 #define FIRST_PIN PLAYBACK_PIN
 #else
 #define FIRST_PIN 4
 #endif
-
 #ifdef HOME_WIFI
 static const bool LOOSE_PINS = true;          // test on the desk: without microphones the inputs must not float
 #else
 static const bool LOOSE_PINS = false;
+#endif
+#else
+#define MICROPHONE MIC_INMP441_NAME
+#ifdef PLAYBACK
+#error "Only recordings of the KY-037 can be played: build with MIC_KY037 as well"
+#endif
 #endif
 
 Target* target;
@@ -81,7 +88,6 @@ static uint32_t shown_ms;                     // when the page could see the las
 
 static void handle(const Recording* r, Store& store)
 {
-  static Change* corners = (Change*)ps_malloc(MAX_CHANGES * sizeof(Change));
   Frame       frame;
   double      temperature;
   std::string order;
@@ -97,20 +103,29 @@ static void handle(const Recording* r, Store& store)
     order = target->settings.mic_order;
   }
 
-  size_t n = std::min<size_t>(r->n, MAX_CHANGES);
+#ifdef MIC_KY037
+  static Change* corners = (Change*)ps_malloc(MAX_CHANGES * sizeof(Change));
+  const Change*  raw = r->changes;
+  size_t         n = std::min<size_t>(r->n, MAX_CHANGES);
   for (size_t i = 0; i != n; i++)
   {
     corners[i] = {r->changes[i].t_us, remap(r->changes[i].state, order.c_str())};
   }
   Verdict v = judge(corners, n, 0, frame, temperature);
+#else
+  const Sample4* raw = r->wave;
+  size_t         n = r->n;
+  Verdict        v = judge_wave(raw, n, order.c_str(), frame, temperature, r->slipped);
+#endif
+  auto line = [&](int64_t at_ms) { return recording_json(raw, n, order, at_ms); };
 
   std::string message, recording;
   {
     Lock lock;                                // measuring waits for release: the flash is free
-    if ( target->sound(v, r->tag, at, r->changes, n) )
+    if ( target->sound(v, r->tag, at, line) )
     {
       message = target->last_shot_message(at / 1000.0);
-      recording = recording_json(r->changes, n, order, target->now_ms(at));
+      recording = line(target->now_ms(at));
     }
     measure_tag(target->session.tag());       // a full magazine stops the target, and the turn may be over
   }
@@ -164,7 +179,7 @@ void app_run()
   {
     cards.push_back({c.id, c.json});
   }
-  static Target the_target(store, cards, esp_random() >> 4);
+  static Target the_target(store, cards, esp_random() >> 4, MICROPHONE);
   target = &the_target;
   target->load();
   if ( !mounted )
@@ -176,7 +191,11 @@ void app_run()
   http_begin();
   fet_link_begin();
   link_begin();
+#ifdef MIC_KY037
   measure_begin(FIRST_PIN, LOOSE_PINS);
+#else
+  measure_begin();
+#endif
   measure_tag(target->session.tag());
 #ifdef PLAYBACK
   playback_begin();
@@ -197,7 +216,7 @@ void app_run()
     bool due;
     {
       Lock lock;
-      target->tick(uptime_ms(), measure_stuck(), measure_armed());
+      target->tick(uptime_ms(), measure_stuck(), measure_armed(), measure_dead());
       measure_tag(target->session.tag());
       due = target->due(uptime_ms());
       if ( target->take_network_change() )

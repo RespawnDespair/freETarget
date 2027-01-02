@@ -1,5 +1,5 @@
 """uv run --with numpy python tests/test_waves.py   Runs the real sketch on the computer and works out what it sends."""
-import json, math, subprocess, sys, tempfile, unittest
+import json, math, subprocess, sys, tempfile, unittest, base64
 from pathlib import Path
 import numpy as np
 HERE = Path(__file__).resolve().parent
@@ -162,6 +162,12 @@ class Waves(unittest.TestCase):
             with self.subTest(shot=i + 1): a = waves.analyse(raw[i], put); self.near(a['threshold'], *d['hole'][i], mm); self.assertEqual((a['threshold']['status'], a['moved']), (status, moved))
         self.assertEqual(waves.analyse(raw[1], put)['threshold']['status'], 'bad')
 
+    def test_ricochet_never_becomes_a_hit(self):    # two of the five levels agree on a place beside the card, the others nearly on one that would be put right
+        w = np.load(HERE / 'shots_20270102e.npz')['wave'][1].astype(float); put = dict(SET, z=8.5, temp=4., card=[-.4, 2.6])
+        for part in (1, .99, .98, .97, .96, .95, .94, .93, .92, .91):      # a little less loud: the same shot, other points on the slopes
+            a = waves.analyse(dict(nr=1, rate=RATE, before=960, wave=(w * part).astype(int).tolist()), put)
+            with self.subTest(part=part): self.assertEqual((a['threshold']['status'], a['moved']), ('bad', None))
+
     def test_good_shots_are_left_alone(self):
         for name in ('', 'b', 'c'):
             for i, w in enumerate(np.load(HERE / f'shots_20270102{name}.npz')['wave']):
@@ -179,6 +185,15 @@ class Waves(unittest.TestCase):
         self.assertEqual(rows[1]['wave'], d[4].tolist()); waves.new_card(); self.assertEqual(waves.brief()['state']['soft'], 0)
         file = waves.session; clean(); waves.replay(file); self.assertEqual([v['n'] for v in waves.brief()['shots']], [1, 2]); self.assertEqual(waves.state['soft'], 0)      # a new card came after it
         waves.taps = True; waves.keep(dict(nr=4, rate=RATE, before=960, wave=d[4].tolist())); self.assertEqual(len(waves.shots), 3)      # to try it with a pen
+
+    def test_recording_of_the_target(self):          # saved by the phone page: only the loudest 30 ms, in base64
+        def clean(): waves.shots.clear(); waves.lost.clear(); waves.state.update(card=1, note='', soft=0); waves.settings = was
+        was = waves.settings; clean(); self.addCleanup(clean); waves.settings = dict(SET, z=8.5, temp=4., card=[-.4, 2.6])
+        w = np.load(HERE / 'shots_20270102b.npz')['wave'][1]; top = int(abs(w).max(0).argmax()); part = w[:, top - 960:top + 480]
+        row = dict(time='2027-01-02T16:16:36Z', kind='wave', mic='INMP441', rate=RATE, before=960 - (top - 960), mapping='NESW', wave=base64.b64encode(part.T.astype('<i2').tobytes()).decode())
+        file = Path(TMP.name) / 'recordings.jsonl'; file.write_text(json.dumps(row) + '\n'); waves.replay(file)
+        got = waves.shots[0][1]['threshold']; whole = waves.analyse(dict(nr=1, rate=RATE, before=960, wave=w.tolist()), waves.settings)['threshold']
+        self.assertLess(math.hypot(got['x'] - whole['x'], got['y'] - whole['y']), .1); self.assertEqual(got['status'], 'good')
 
     def test_card_beside_the_middle(self):
         raw = shots(board(sound([(1.2, 30, -12)], 3.0)))[0]; self.near(waves.analyse(raw, dict(SET, card=[-2, 5]))['threshold'], 32, -17, 2.5)

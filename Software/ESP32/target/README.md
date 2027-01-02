@@ -10,8 +10,9 @@ page. No app, no internet, no laptop.
 
 It is accurate to a few mm, not to tenths: good for practice, not for a competition.
 
-**Status, 28 December 2026.** The measuring method was proven with 33 real pellets, with a laptop doing the
-arithmetic. This firmware does the same arithmetic itself and was tested with the recordings of those shots. See
+**Status, 2 January 2027.** The standard microphone is now the INMP441. On the last four cards, 17 of 20 places were within
+1.5 mm of the hole and the other three within 3 mm, with a laptop doing the arithmetic. This firmware does the same arithmetic
+itself and gives the same answers for the recordings of those shots. **It has not run on a board with these microphones yet.** See
 [What is proven and what is not](#what-is-proven-and-what-is-not) before you build one.
 
 ## Safety
@@ -26,36 +27,39 @@ arithmetic. This firmware does the same arithmetic itself and was tested with th
 | | |
 |---|---|
 | 1 × ESP32-S3 DevKitC-1 **N16R8** | 16 MB flash and 8 MB PSRAM; the firmware is built for exactly this version |
-| 4 × KY-037 microphone module | the small board with a screw and a round capsule |
+| 4 × INMP441 microphone module | a small digital microphone; nothing to tune. Or 4 × KY-037, see [With KY-037 microphones](#with-ky-037-microphones) |
 | wires, a USB-C supply | a phone charger will do |
 | a frame, a card holder, a pellet trap | the microphones must sit in one plane, just behind the card |
 
 ## Wiring
 
-| Microphone, seen from the front | `D0` to | `+` to | `G` to |
-|---|---|---|---|
-| top left (N) | GPIO 4 | 3V3 | GND |
-| top right (E) | GPIO 5 | 3V3 | GND |
-| bottom right (S) | GPIO 6 | 3V3 | GND |
-| bottom left (W) | GPIO 7 | 3V3 | GND |
+| Microphone, seen from the front | `SCK` | `WS` | `SD` | `L/R` | `VDD` | `GND` |
+|---|---|---|---|---|---|---|
+| 1, top left (N) | GPIO 15 | GPIO 16 | GPIO 17 | GND | 3V3 | GND |
+| 2, top right (E) | GPIO 15 | GPIO 16 | GPIO 17 | 3V3 | 3V3 | GND |
+| 3, bottom right (S) | GPIO 15 | GPIO 16 | GPIO 18 | GND | 3V3 | GND |
+| 4, bottom left (W) | GPIO 15 | GPIO 16 | GPIO 18 | 3V3 | 3V3 | GND |
 
-- **3.3 V, never 5 V:** `D0` goes straight into the ESP32. `A0` stays free; you need it for tuning.
-- **Wired like this table? Then set the corner order to `NESW`** (Settings, Target). The firmware starts with `ENSW`,
-  because N and E are swapped in our own test frame.
+- **3.3 V, never 5 V.**
+- The four share `SCK` and `WS`. The firmware drives those two at the highest strength; at the normal one, two of our four
+  microphones gave noise.
+- The sound hole is the microphone. Point it at the card, and measure the sizes of your frame from that hole.
+- Settings, Target, Test microphones: clap close to each corner. That corner must light up.
 
 ## Frame
 
 The microphones sit on the diagonals of a square opening, all at the same depth behind the card. Two layouts have a
 button in Settings, Target; for another one, fill in your own sizes.
 
-| | Test frame | Box |
-|---|---|---|
-| Microphone to the one opposite, centre of the capsules | 260 mm | 260 mm |
-| Card to microphones | 13 mm | 13 mm |
-| Opening | 130 mm, square | 140 mm, square |
-| Corner order | `ENSW` | `NESW` |
+| | Test frame | Test frame, KY-037 | Box |
+|---|---|---|---|
+| Microphone to the one opposite | 260 mm | 260 mm | 260 mm |
+| Card to microphones | 8.5 mm | 13 mm | 13 mm |
+| Opening | 130 mm, square | 130 mm, square | 140 mm, square |
+| Corner order | `NESW` | `ENSW` | `NESW` |
 
-Only the test frame has been shot at; the sizes of the box come from its drawing. Errors in these sizes become errors on the card, so measure your own frame.
+Only the test frame has been shot at; the sizes of the box come from its drawing. All shots with the INMP441 were worked out with 8.5 mm;
+13 gives the same accuracy. Errors in these sizes become errors on the card, so measure your own frame.
 
 ### Measured per microphone
 
@@ -71,9 +75,33 @@ than the target thinks shifts a shot by about 0.5 mm (calculated). If your frame
 A field left empty means not measured; that microphone keeps half of the distance to the one opposite. Choosing another frame clears the measurements.
 Not shot at yet: so far this is proven by calculation only.
 
-## Tuning the microphones
+## What counts as a shot
 
-This matters more than anything else. Too sensitive, and a microphone reacts to the bang of the rifle.
+A pellet overloads all four INMP441: every shot so far gave at least 119 dB at each of them, and they can not go past 120. The target
+counts a sound only when all four reach 118 dB.
+
+- Not counted: hanging up a card, talking, taps with a pen, and two shots without a pellet (the softest microphone had 112 and 115 dB).
+- The page with the microphone test shows how many sounds were too soft. Do your shots end up there, for example with a lighter rifle or
+  from farther away? Then this limit is wrong for you: it is `SHOT_DB` in `src/core/waves.cpp`.
+- Shot from about 4 m in a shed. Other distances, other rifles and outdoors have not been tried with these microphones.
+
+## With KY-037 microphones
+
+The first version of the target used these: cheaper still, but each has to be tuned with a screw. Build the firmware for them with
+`./build.sh --ky037`. Changing from one kind to the other sets the corner order and the depth of the frame again, and clears Align.
+
+| Microphone, seen from the front | `D0` to | `+` to | `G` to |
+|---|---|---|---|
+| top left (N) | GPIO 4 | 3V3 | GND |
+| top right (E) | GPIO 5 | 3V3 | GND |
+| bottom right (S) | GPIO 6 | 3V3 | GND |
+| bottom left (W) | GPIO 7 | 3V3 | GND |
+
+- **3.3 V, never 5 V:** `D0` goes straight into the ESP32. `A0` stays free; you need it for tuning.
+- **Wired like this table? Then set the corner order to `NESW`** (Settings, Target). This version starts with `ENSW`,
+  because N and E were swapped in our own test frame.
+
+Tuning matters more than anything else. Too sensitive, and a microphone reacts to the bang of the rifle.
 
 1. Power the module with 3.3 V. Measure the voltage between `G` and `A0`, not `D0`, in silence.
 2. Turn the screw until the switching LED only just goes out. That is the turning point; ours were at 1.66 to 1.70 V.
@@ -90,11 +118,13 @@ With [arduino-cli](https://arduino.github.io/arduino-cli/) and version **4.0.0**
 (`arduino-cli core install esp32:esp32@4.0.0`; add Espressif's board address first if it is not found):
 
 ```sh
-./build.sh --upload
+./build.sh --upload              # four INMP441
+./build.sh --ky037 --upload      # four KY-037
 ```
 
 That is the way it was made and tested. The Arduino IDE should work too, but nobody has tried it: open `target.ino`,
-choose *ESP32S3 Dev Module*, flash size 16 MB, PSRAM *OPI PSRAM*, and leave `partitions.csv` in the folder.
+choose *ESP32S3 Dev Module*, flash size 16 MB, PSRAM *OPI PSRAM*, and leave `partitions.csv` in the folder. That gives the version
+for the INMP441.
 
 Use the USB socket marked `COM` or `UART`. If the upload does not start, hold `BOOT`, press `RST`, and let go.
 
@@ -113,7 +143,7 @@ Good to know:
 
 - Wrong type of card on the screen? Tap its name under the card and choose another. The shots stay and are counted again.
 - **Wait until the shot is on the phone, and then one second more.** After each shot the target saves it and waits for
-  silence. It misses a shot fired in that time. That usually takes 0.8 s; the longest in our tests was 1.9 s.
+  silence. It misses a shot fired in that time. With the KY-037 that usually took 0.8 s, and 1.9 s at most; not measured yet with the INMP441.
 - A dot with a question mark is uncertain and does not count until you tap it and say so.
 - "No position" means that the target heard a shot but does not trust the place. It never guesses.
 - Everything is kept on the target, not on the phone, and is meant to survive a power cut (tested with resets so far).
@@ -204,7 +234,7 @@ The target understands the messages of freETarget over TCP port 1090 and over US
 | `tests/test_api.py --host <address>` | talks to a real target; not while someone is shooting |
 | `tools/play_recordings.py`, `tools/reset_test.py` | plays recorded shots on the board, after `./build.sh --playback --upload` |
 
-The last two need pyserial, for example `uv run --with pyserial python tools/play_recordings.py`. A playback build
+The last two need pyserial, for example `uv run --with pyserial python tools/play_recordings.py`. A playback build is for the KY-037 and
 listens to GPIO 10 to 13 instead of the microphones: put the ordinary firmware back before shooting.
 `--home` makes a build that joins your own network, with the name and password from `wifi_test.h`:
 
@@ -213,15 +243,20 @@ listens to GPIO 10 to 13 instead of the microphones: put the ordinary firmware b
 #define TEST_WIFI_PASSWORD "password"
 ```
 
-`shot_analysis.py` in `../shot_test` is the reference for the arithmetic; the C++ version must give the same answers.
+The arithmetic has a reference in Python, and the C++ version must give the same answers: `waves.py` in `../four_mics` for the INMP441,
+`shot_analysis.py` in `../shot_test` for the KY-037. `waves.py` also opens the recordings that you download from the page.
 
 ## What is proven and what is not
 
 | | |
 |---|---|
-| Measuring and arithmetic with a laptop | 33 pellets: every shot was heard. On three cards, 20 of 22 places within about 3 mm, recalculated afterwards with the correction that was designed on some of those same shots |
-| Timing next to WiFi, with played recordings | 200 of 200 within 1 µs with four busy visitors on the page, measured before the rest of the firmware was built |
-| The whole firmware, with played recordings | all 56 recordings get the right outcome and place |
+| INMP441: measuring and arithmetic with a laptop | the last four cards, 2 January 2027: 17 of 20 places within 1.5 mm of the hole, the other three within 3 mm, recalculated with the present rules. Some of those rules were made on these same shots |
+| INMP441: this firmware, on a computer | the same outcome as the reference for all 30 recordings, and places within 0.3 mm of it on the card. The part that listens was run against pretended microphones, with 20 real shots |
+| **Not proven: this firmware on a board with INMP441** | it compiles; it was never started with them |
+| **Not proven with INMP441** | farther than about 4 m, outdoors, other rifles, shots close to a torn hole, and the bottom right corner |
+| KY-037: measuring and arithmetic with a laptop | 33 pellets: every shot was heard. On three cards, 20 of 22 places within about 3 mm, recalculated afterwards with the correction that was designed on some of those same shots |
+| KY-037: timing next to WiFi, with played recordings | 200 of 200 within 1 µs with four busy visitors on the page, measured before the rest of the firmware was built |
+| KY-037: the whole firmware, with played recordings | all 56 recordings get the right outcome and place |
 | Keeping everything | 12 of 12 resets while the raw recording was being saved lost nothing. A reset while a card itself is written is only tested on a computer |
 | The page | in Chrome in two phone sizes; looked at and approved by Jelle |
 | **Not proven: shooting with this firmware** | no live pellet yet |
@@ -229,7 +264,8 @@ listens to GPIO 10 to 13 instead of the microphones: put the ordinary firmware b
 | **Not proven: shooting at the same time** | by calculation a shot at a target 0.3 to 3 m to the side is never taken for a hit (33 real recordings, moved in time). Not measured outdoors |
 | **Not proven: its own hotspot** | all tests so far used a home network |
 | **Not proven: pulling the plug, other apps, the box** | |
-| Known limit | a pellet through the plastic edge of the card holder was once reported as a good hit, 2 cm off |
+| Known limit, INMP441 | twice in 29 shots a microphone took a loud wave just before the impact. The target corrects that when exactly one microphone explains it, and says so: 1.6 and 2.8 mm off, instead of 17 and 19 |
+| Known limit, KY-037 | a pellet through the plastic edge of the card holder was once reported as a good hit, 2 cm off |
 
 Design and reasons: [docs/superpowers/specs](../../../docs/superpowers/specs/2026-12-28-target-firmware-design.md).
 Based on [freETarget](https://github.com/ten-point-nine/freETarget) and the

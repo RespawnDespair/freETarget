@@ -1,6 +1,6 @@
 #!/usr/bin/env node
 // The target without a board: the real C++ logic behind a small web server, and the page straight from web/.
-//   node tests/fake_target.mjs [port] [folder to keep everything in]
+//   node tests/fake_target.mjs [port] [folder to keep everything in]       with MIC=KY-037 in front: as if built for those
 // A second one that follows the first: node tests/fake_target.mjs 8081 '' 127.0.0.1:8080 ONE [its own address, 127.0.0.1:8081]
 // Add a shot: /fake/shot?x=10&y=-5   (outcome=2 corrected, 3 uncertain, 4 none; reason=1..4; heard=bits N E S W)
 import { execFileSync, spawn } from 'node:child_process';
@@ -15,7 +15,7 @@ const root = fileURLToPath(new URL('..', import.meta.url)), web = join(root, 'we
 const TYPES = { html: 'text/html; charset=utf-8', js: 'text/javascript', css: 'text/css', json: 'application/json' };
 
 // leader: the address of the target to follow once LINK_TO is set.
-export function startFake(port = 8080, folder = '', { leader = '127.0.0.1:8080', address = `127.0.0.1:${port}` } = {}) {
+export function startFake(port = 8080, folder = '', { leader = '127.0.0.1:8080', address = `127.0.0.1:${port}`, mic = process.env.MIC ?? 'INMP441' } = {}) {
   folder ||= mkdtempSync(join(tmpdir(), 'fake-target-'));
   const program = join(root, `tests/out/fake_target_${port}`);
   mkdirSync(join(root, 'tests/out'), { recursive: true });
@@ -25,7 +25,7 @@ export function startFake(port = 8080, folder = '', { leader = '127.0.0.1:8080',
   let target, waiting;
   function start() {
     const answers = [];
-    target = spawn(program, [folder, ...cards], { stdio: ['pipe', 'pipe', 'inherit'] });
+    target = spawn(program, [folder, ...cards], { stdio: ['pipe', 'pipe', 'inherit'], env: { ...process.env, MIC: mic } });
     waiting = answers;
     target.stdin.on('error', () => {});                       // stopped while a question was on its way
     createInterface({ input: target.stdout }).on('line', (line) => answers.shift()(line));

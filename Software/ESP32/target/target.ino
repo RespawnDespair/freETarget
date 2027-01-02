@@ -1,8 +1,8 @@
 /*
  * target.ino
  *
- * Acoustic air-rifle target on an ESP32-S3: four KY-037 microphones, its own WiFi and a phone page.
- * Core 1 only measures (src/board/measure.cpp); everything else runs on core 0.
+ * Acoustic air-rifle target on an ESP32-S3: four INMP441 microphones (or KY-037, see build.sh), its own WiFi and a phone page.
+ * Core 1 only measures (src/board/measure.h); everything else runs on core 0.
  *
  * Design: docs/superpowers/specs/2026-12-28-target-firmware-design.md
  */
@@ -10,7 +10,7 @@
 
 static void main_task(void*)
 {
-  // Started here, so its interrupts run on core 0: core 1 has them off most of the time and would lose data.
+  // Started here, so its interrupts run on core 0: core 1 only measures, and with the KY-037 it has them off most of the time.
 #ifdef PLAYBACK
   Serial.setRxBufferSize(8192);
   Serial.begin(921600);

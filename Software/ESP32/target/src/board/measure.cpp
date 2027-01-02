@@ -1,4 +1,5 @@
 #include "measure.h"
+#ifdef MIC_KY037
 #include <Arduino.h>
 #include "esp_cpu.h"
 #include "soc/gpio_reg.h"
@@ -225,6 +226,7 @@ void measure_tag(uint8_t tag)      { tag_now = tag; }
 void measure_release()             { xSemaphoreGive(released); }
 bool measure_armed()               { return armed; }
 uint8_t measure_stuck()            { return stuck; }
+uint8_t measure_dead()             { return 0; }
 uint8_t measure_pins()             { return (uint8_t)read_pins(); }
 MeasureStats measure_stats()       { return stats; }
 
@@ -254,3 +256,4 @@ void measure_resume()
   pause_wanted = false;
   xSemaphoreGive(resumed);
 }
+#endif

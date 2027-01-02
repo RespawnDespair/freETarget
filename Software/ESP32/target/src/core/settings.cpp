@@ -137,6 +137,22 @@ Frame Settings::frame() const
   return f;
 }
 
+// Another kind hangs elsewhere and is wired in another way. The corrections made up for where the old ones were.
+bool Settings::use_mic(const std::string& kind)
+{
+  if ( mic == kind )
+  {
+    return false;
+  }
+  bool inmp = kind == MIC_INMP441_NAME;
+  mic = kind;
+  mic_order = inmp ? "NESW" : "ENSW";
+  z_offset = inmp ? 8.5 : 13;
+  x_offset = y_offset = line = 0;
+  std::fill(to_line, to_line + 4, 0.0);
+  return true;
+}
+
 bool Settings::set(const std::string& key, const std::string& json_value)
 {
   JsonDocument d;
@@ -150,6 +166,7 @@ bool Settings::parse(const std::string& json)
   {
     return false;
   }
+  mic = (d["MIC"] == MIC_INMP441_NAME) ? MIC_INMP441_NAME : MIC_KY037_NAME;      // not in apply(): the firmware decides, not the page or an app
   for (JsonPair p : d.as<JsonObject>())
   {
     apply(*this, p.key().c_str(), p.value());
@@ -166,6 +183,7 @@ std::string Settings::json(bool with_password) const
   d["Z_OFFSET"] = z_offset;
   d["OPENING"] = opening;
   d["ROUND"] = round;
+  d["MIC"] = mic;
   d["MIC_ORDER"] = mic_order;
   d["LINE"] = line;
   for (int i = 0; i != 4; i++)

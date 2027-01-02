@@ -57,6 +57,21 @@ TEST(round_trip)
   CHECK(b.parse("{\"SENSOR\":0,\"Z_OFFSET\":20}") && b.sensor == 260 && b.z_offset == 20);     // one bad value does not spoil the rest
 }
 
+TEST(other_kind_of_microphone)
+{
+  Settings s, old;
+  s.parse(R"({"TEMPERATURE":4,"MIC_ORDER":"WSEN","Z_OFFSET":12,"X_OFFSET":1.5,"Y_OFFSET":-2,"LINE":150,"LINE_N":21,"OPENING":140})");      // saved before there was a choice
+  old = s;
+  CHECK(s.mic == "KY-037" && !s.use_mic(MIC_KY037_NAME) && s.json(true) == old.json(true));
+  CHECK(s.use_mic(MIC_INMP441_NAME) && s.mic_order == "NESW" && s.z_offset == 8.5 && s.x_offset == 0 && s.y_offset == 0 && s.line == 0 && s.to_line[0] == 0);
+  CHECK(s.temperature == 4 && s.opening == 140 && s.sensor == 260);
+  s.set("X_OFFSET", "0.4");
+  Settings again;
+  CHECK(again.parse(s.json(true)) && !again.use_mic(MIC_INMP441_NAME) && again.x_offset == 0.4);
+  CHECK(!s.set("MIC", "\"KY-037\"") && s.mic == "INMP441");
+  CHECK(again.use_mic(MIC_KY037_NAME) && again.mic_order == "ENSW" && again.z_offset == 13);
+}
+
 TEST(own_distance_per_microphone)
 {
   Settings s;

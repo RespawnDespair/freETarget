@@ -477,6 +477,42 @@ TEST(old_sounds_are_ignored_everywhere)
   CHECK(!t.sound(hit(), old, 1) && json(t.mics(0, 0, ""))["sounds"] == 0);
 }
 
+static Verdict soft(uint8_t mask, int nearest) { Verdict v = heard(mask); v.outcome = Outcome::Ignored, v.nearest = (int8_t)nearest; return v; }
+
+TEST(with_four_inmp441)
+{
+  Folder f; Store st(f.path);
+  {
+    Target ky(st, CARDS, 1);
+    ky.load();
+    act(ky, R"({"do":"set","X_OFFSET":1.5,"TEMPERATURE":4})");
+    CHECK(state(ky)["settings"]["MIC"] == "KY-037" && ky.settings.mic_order == "ENSW");
+  }
+  {
+    Target t(st, CARDS, 1, MIC_INMP441_NAME);                                 // the other firmware on the same board
+    t.load();
+    CHECK(state(t)["settings"]["MIC"] == "INMP441" && t.settings.mic_order == "NESW" && t.settings.z_offset == 8.5 && t.settings.x_offset == 0 && t.settings.temperature == 4);
+    act(t, R"({"do":"set","X_OFFSET":0.4})");
+  }
+  Target t(st, CARDS, 1, MIC_INMP441_NAME);
+  t.load();
+  CHECK(t.settings.x_offset == 0.4);                                     // once is enough
+  for (int i = 0; i != 4; i++) CHECK(!t.sound(soft(0b1101, 2), t.session.tag(), 1000));
+  CHECK(!t.sound(soft(0b1000, 3), t.session.tag(), 1000));
+  t.tick(1, 0);
+  JsonDocument m = json(t.mics(0, 0, ""));
+  CHECK(state(t)["fault"].isNull() && m["soft"] == 4 && m["mics"][1]["missing"] == 0 && m["mics"][3]["alone"] == 1 && m["mics"][3]["first"] == true && m["mics"][2]["first"] == false);
+  CHECK(t.session.shooters[0].card.shots.empty());
+  uint32_t rev = t.rev();
+  t.tick(2, 0b0100, true, 0b0010);
+  CHECK(state(t)["fault"]["code"] == "dead" && state(t)["fault"]["mic"] == "E" && t.rev() > rev);
+  act(t, R"({"do":"test"})", 2);
+  CHECK(state(t)["fault"]["code"] == "dead");                            // the test is where you look for it
+  Folder g; Store fresh(g.path); Target n(fresh, CARDS, 1, MIC_INMP441_NAME);
+  n.load();
+  CHECK(n.settings.mic_order == "NESW" && n.settings.z_offset == 8.5);
+}
+
 TEST(faults)
 {
   Folder f; Store st(f.path); Target t(st, CARDS, 1);
@@ -607,8 +643,9 @@ struct Together
       }
     }
   }
-  bool at_a(const Verdict& v, int64_t late = 0) { Change c[] = {{0, 1}, {9, 0}}; return a.sound(v, a.session.tag(), now + late, c, 2); }
-  bool at_b(const Verdict& v, int64_t late = 0) { Change c[] = {{0, 1}, {9, 0}}; return b.sound(v, b.session.tag(), now + ahead + late, c, 2); }
+  static std::string line(int64_t at) { Change c[] = {{0, 1}, {9, 0}}; return recording_json(c, 2, "ENSW", at); }
+  bool at_a(const Verdict& v, int64_t late = 0) { return a.sound(v, a.session.tag(), now + late, line); }
+  bool at_b(const Verdict& v, int64_t late = 0) { return b.sound(v, b.session.tag(), now + ahead + late, line); }
   static std::vector<Shot>& shots(Target& t) { return t.session.shooters[0].card.shots; }
 };
 

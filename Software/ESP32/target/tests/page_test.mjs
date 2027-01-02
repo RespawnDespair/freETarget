@@ -57,7 +57,7 @@ try {
     assert.equal(await chosen('Test frame'), 'true'); await frame('Test frame'); await sleep(200); assert.deepEqual(await lines(), [150, 21, 22.5, 23, 0]);      // the same frame: they stay
     await frame('Box'); await a.text('also clears what you measured'); await a.tap('Cancel'); assert.deepEqual(await lines(), [150, 21, 22.5, 23, 0]);
     await frame('Box'); await a.run(`document.querySelector('dialog .danger').click()`); await a.until(`!document.querySelector('[data-key="LINE_N"]')`); assert.deepEqual(await lines(), [0, 0, 0, 0, 0]);
-    await frame('Test frame'); await a.until(`document.querySelector('[data-key="order"]').value === 'ENSW'`);
+    await frame('Test frame'); await a.until(`document.querySelector('[data-key="order"]').value === 'NESW' && document.querySelector('[data-key="Z_OFFSET"]').value.startsWith('8')`);
     const field = (key) => a.until(`!!document.querySelector('[data-key="${key}"]')`, key), counts = (c) => a.run(`document.querySelector('[data-key="LINE_${c}"]').closest('label').querySelector('small').innerText`);
     await a.type('LINE', '150'); await field('LINE_N'); await a.type('LINE_N', '21'); await a.type('LINE_E', '22');       // then another frame, by hand: what was measured can still be cleared
     await a.type('LINE', ''); await sleep(700); await field('LINE_N'); assert.match(await counts('N'), /as 130 mm/); await a.type('SENSOR', '340'); await a.type('LINE', '220'); await a.text('Check the distance of the lines');
@@ -146,8 +146,8 @@ try {
     await a.tap('Close'); await a.tap('Back');
   });
   await step('microphone test counts nothing', async () => {
-    await b.tap('Instellingen'); await b.tap('Doel'); await b.tap('Microfoons testen'); await b.tap('Microfoons testen'); await b.text('Knip met je vingers');
-    await sleep(500); await target.ask('shot 0 0 0 0 2'); await b.until(`document.querySelectorAll('.mic.on').length === 1`); await b.picture('mics');
+    await b.tap('Instellingen'); await b.tap('Doel'); await b.tap('Microfoons testen'); await b.tap('Microfoons testen'); await b.text('Klap dicht bij elke hoek');
+    await sleep(500); await target.ask('shot 0 0 0 0 2'); await b.until(`document.querySelectorAll('.mic.on').length === 1`); await b.text('Hoorde het eerst'); await b.text('laatste keer 119 dB'); await b.picture('mics');
     await b.tap('Terug'); await b.text('Wifi van het doel'); await sleep(200); assert.equal((await state()).mode, 'stopped'); await b.tap('Terug'); await b.tap('Start');
   });
   await step('a card of your own', async () => {

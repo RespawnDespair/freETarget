@@ -1,5 +1,9 @@
 # four_mics
 
+**Answer, 2 January 2027: yes.** The INMP441 is now the standard microphone of the [target firmware](../target/README.md), which does the same
+arithmetic without a laptop. This program stays for experiments, and `waves.py` is the reference for the firmware. It also opens recordings that
+were downloaded from the page of the target.
+
 Can four INMP441 find the place of a shot? Records all four at the same time and works out the place in two ways, to compare
 with the hole in the card. Wiring: [wiring.svg](wiring.svg) (in Dutch; the table below is the same).
 
@@ -89,5 +93,8 @@ was some 8 mm off while the four agreed. The card may have been torn there alrea
 
 Afterwards the one level became five, of which the middle is taken, because one fixed level had little room. That was done on these shots
 too. The first, third, fourth, fifth and sixth series are in `tests/shots_20270102*.npz`.
+
+While the calculation was moved into the firmware, the choice between the five levels became stricter: levels at which the four agree within
+1.5 mm now go before levels at 4 mm. The ricochet sat on the edge of being "corrected" into a hit; now it is always red. The other shots stayed the same.
 
 Tests: `uv run --with numpy python tests/test_waves.py` runs the real sketch on simulated sound.

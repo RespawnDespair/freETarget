@@ -34,9 +34,10 @@ static std::string letters(uint8_t mask)
   return out;
 }
 
-Target::Target(Store& store, std::vector<CardFile> cards, uint32_t first_rev)
-  : link(first_rev), store_(store), cards_(std::move(cards)), own_rev_(first_rev), cards_rev_(first_rev)
+Target::Target(Store& store, std::vector<CardFile> cards, uint32_t first_rev, const char* mic)
+  : link(first_rev), store_(store), cards_(std::move(cards)), own_rev_(first_rev), cards_rev_(first_rev), mic_(mic)
 {
+  settings.use_mic(mic_);
 }
 
 void Target::load()
@@ -77,6 +78,10 @@ void Target::load()
       p.weapon = session.weapons[0].id;
     }
     save_session();                           // before the settings are written again, without it
+  }
+  if ( settings.use_mic(mic_) )                // other microphones since the last time
+  {
+    save_settings();
   }
   link.shots = settings.turn_shots;
   link.set_together(settings.together);
@@ -572,7 +577,7 @@ std::string Target::act(const std::string& request, int64_t uptime_ms)
   return print(answer);
 }
 
-bool Target::sound(const Verdict& v, uint8_t tag, int64_t uptime_ms, const Change* raw, size_t n)
+bool Target::sound(const Verdict& v, uint8_t tag, int64_t uptime_ms, const Recorded& recorded)
 {
   if ( (tag != session.tag()) || (session.mode == Mode::Stopped) )
   {
@@ -592,7 +597,7 @@ bool Target::sound(const Verdict& v, uint8_t tag, int64_t uptime_ms, const Chang
   bool     placed = (v.outcome != Outcome::None) && (v.outcome != Outcome::Ignored);
   if ( link.compares() && (v.outcome == Outcome::None) )
   {
-    recent_.push_back({v, uptime_ms, who, 0, tag, std::vector<Change>(raw, raw + n)});
+    recent_.push_back({v, uptime_ms, who, 0, tag, recorded ? recorded(now_ms(uptime_ms)) : std::string()});
     return false;
   }
   watch_.add(v);
@@ -669,7 +674,7 @@ bool Target::settle(int64_t uptime_ms, std::string& recording)
     {
       return false;
     }
-    recording = recording_json(r.raw.data(), r.raw.size(), settings.mic_order, now_ms(r.uptime));
+    recording = std::move(r.recording);
     return true;
   }
   return false;
@@ -688,7 +693,7 @@ void Target::link_answer(const std::string& answer, const std::string& leader, i
   obey_link();
 }
 
-void Target::tick(int64_t uptime_ms, uint8_t stuck_pins, bool quiet)
+void Target::tick(int64_t uptime_ms, uint8_t stuck_pins, bool quiet, uint8_t dead_pins)
 {
   link.tick(uptime_ms, quiet);
   obey_link();
@@ -699,9 +704,10 @@ void Target::tick(int64_t uptime_ms, uint8_t stuck_pins, bool quiet)
   {
     session.stop();
   }
-  uint8_t stuck = remap(stuck_pins, settings.mic_order.c_str()), silent = watch_.silent();
-  if ( (stuck != stuck_) || (silent != silent_) )
+  uint8_t stuck = remap(stuck_pins, settings.mic_order.c_str()), silent = watch_.silent(), dead = remap(dead_pins, settings.mic_order.c_str());
+  if ( (stuck != stuck_) || (silent != silent_) || (dead != dead_) )
   {
+    dead_ = dead;
     stuck_ = stuck;
     silent_ = silent;
     own_rev_++;
@@ -737,10 +743,10 @@ std::string Target::state() const
   JsonDocument d;
   d["rev"] = rev();
   d["mode"] = text(session.mode);
-  uint8_t mask = stuck_ ? stuck_ : silent_;
-  if ( storage_failed_ || (mask && (session.mode != Mode::Testing)) )
+  uint8_t mask = dead_ ? dead_ : stuck_ ? stuck_ : silent_;
+  if ( storage_failed_ || dead_ || (mask && (session.mode != Mode::Testing)) )
   {
-    d["fault"]["code"] = storage_failed_ ? "storage" : (stuck_ ? "stuck" : "silent");
+    d["fault"]["code"] = storage_failed_ ? "storage" : dead_ ? "dead" : stuck_ ? "stuck" : "silent";
     d["fault"]["mic"] = storage_failed_ ? "" : letters(mask);
   }
   else
@@ -799,34 +805,18 @@ std::string Target::mics(uint8_t active_corners, uint32_t restarts, const std::s
   const MicWatch& w = testing ? test_watch_ : watch_;
   JsonDocument    d;
   d["sounds"] = testing ? test_sounds_ : sounds_;
+  d["soft"] = w.soft;
   for (int i = 0; i != 4; i++)
   {
     JsonObject o = d["mics"].add<JsonObject>();
     o["corner"] = std::string(1, CORNERS[i]);
     o["active"] = (bool)(active_corners >> i & 1);
-    o["pulses"] = w.mic[i].last_pulses;
+    o["pulses"] = w.mic[i].last_pulses;                                // INMP441: dB
+    o["first"] = w.nearest == i;
     o["alone"] = w.mic[i].alone;
     o["missing"] = w.mic[i].missing;
   }
   d["restarts"] = restarts;
   d["last_reset"] = last_reset;
   return print(d);
-}
-
-std::string recording_json(const Change* changes, size_t n, const std::string& mapping, int64_t at_ms)
-{
-  char part[64] = "";
-  if ( at_ms > 0 )
-  {
-    time_t seconds = (time_t)(at_ms / 1000);
-    strftime(part, sizeof(part), "%Y-%m-%dT%H:%M:%SZ", gmtime(&seconds));
-  }
-  std::string out = std::string("{\"time\":\"") + part + "\",\"kind\":\"shot\",\"before\":0,\"mapping\":\"" + mapping + "\",\"changes\":[";
-  out.reserve(out.size() + n * 14 + 4);
-  for (size_t i = 0; i != n; i++)
-  {
-    snprintf(part, sizeof(part), "%s[%.2f,%d]", i ? "," : "", (double)changes[i].t_us, changes[i].state);
-    out += part;
-  }
-  return out + "]}";
 }
