@@ -1,0 +1,38 @@
+<!doctype html><html lang="nl"><meta charset="utf-8"><meta name="viewport" content="width=device-width"><title>Schotscherm</title>
+<style>
+*{box-sizing:border-box;margin:0}
+body{height:100vh;overflow:hidden;font-family:system-ui,sans-serif;color:#fff;background:#20354f;display:grid;grid-template-columns:1fr min(46vw,86vh);grid-template-rows:1fr auto;gap:0 2vw;padding:2vh 2vw}
+body.good{background:#0b7a35}body.fair{background:#a34e00}body.bad{background:#c0151f}body.off{background:#000}
+#main{display:flex;flex-direction:column;justify-content:center;min-width:0}
+#num{font-size:min(40vh,24vw);line-height:.9;font-weight:800;font-variant-numeric:tabular-nums}
+#word{font-size:min(14vh,7vw);font-weight:800;line-height:1.1}
+#pos{font-size:min(9vh,4.6vw);font-weight:700;line-height:1.2;min-height:1.2em}
+#why{font-size:min(4vh,2.2vw);margin-top:1vh;min-height:1.3em}
+svg{width:100%;height:100%;align-self:center;min-height:0}
+#foot{grid-column:1/3;display:flex;gap:2vw;align-items:center;font-size:min(3.2vh,1.6vw);padding-top:1vh}#foot>*{white-space:nowrap}
+#ready{padding:.2em .8em;border-radius:.4em;background:#fff;color:#111;font-weight:700}#ready.wait{background:#111;color:#fff}
+button,a{font:inherit;padding:.2em .8em;border-radius:.4em;border:2px solid #fff;background:none;color:#fff;text-decoration:none;cursor:pointer}button{margin-left:auto}
+</style>
+<div id="main" aria-live="polite"><div id="num">–</div><div id="word">Wachten</div><div id="pos"></div><div id="why"></div></div>
+<svg id="t" viewBox="-72 -72 144 144" role="img" aria-label="Schoten op deze kaart, van voren gezien"></svg>
+<div id="foot"><span id="ready"></span><span id="count"></span><button id="card">Nieuwe kaart (N)</button><a href="/">Golven</a></div>
+<script>
+const $=i=>document.getElementById(i),W={good:'GOED',fair:'MATIG',bad:'GEHOORD'},C={good:'#0b7a35',fair:'#a34e00',bad:'#c0151f'},P={N:'noord',E:'oost',S:'zuid',W:'west'};
+const side=(v,p,n)=>{v=Math.round(v);return v?Math.abs(v)+' '+(v>0?p:n):''},mm=v=>v.toFixed(1).replace('.',',');
+const card=()=>fetch('/card',{method:'POST'});$('card').onclick=e=>{card();e.target.blur()};addEventListener('keydown',e=>{if(!e.repeat&&!e.metaKey&&!e.ctrlKey&&e.key.toLowerCase()==='n')card()});
+function say(cls,num,word,pos,why){document.body.className=cls;$('num').textContent=num;$('word').textContent=word;$('pos').textContent=pos;$('why').textContent=why}
+function draw(list){let h='<rect x="-65" y="-65" width="130" height="130" fill="#f4f1e6"/>';for(const r of[60,50,40,30,20,10])h+=`<circle r="${r}" fill="none" stroke="#999" stroke-width=".5"/>`;
+ h+='<path d="M-65 0H65M0 -65V65" stroke="#999" stroke-width=".5"/>';
+ list.forEach((q,i)=>{const last=i===list.length-1;if(q.status==='bad')return;const k=v=>Math.max(-66,Math.min(66,v)),x=k(q.x),y=k(-q.y);
+  h+=`<circle cx="${x}" cy="${y}" r="${last?6.5:4.5}" fill="${C[q.status]}" stroke="${last?'#000':'#fff'}" stroke-width=".8"/><text x="${x}" y="${y+(last?2.3:1.6)}" font-size="${last?6.5:4.6}" text-anchor="middle" fill="#fff" font-weight="700">${q.n}</text>`});$('t').innerHTML=h}
+async function tick(){let s;try{s=await(await fetch('/state')).json()}catch{say('off','!','Gestopt','','Het meetprogramma op de computer loopt niet');$('ready').textContent='Niet klaar';$('ready').className='wait';setTimeout(tick,1000);return}
+ const t=s.state,on=t.link==='ok'||t.link==='opname',list=s.shots.filter(q=>q.card===t.card),q=list[list.length-1],dead=t.level?[0,1,2,3].filter(m=>t.level.db[m]===null).map(m=>P[s.places[m]]):[];
+ if(!on)say('off','!','Geen bord','',t.link[0].toUpperCase()+t.link.slice(1)+'. Kijk of de USB-kabel vastzit');
+ else if(t.note)say('bad',q?q.n:'!','Let op','',t.note);
+ else if(!q)say('',s.next,'Schiet maar','','Wacht op schot '+s.next);
+ else if(q.status==='bad'||q.slipped)say('bad',q.n,W.bad,'plek onduidelijk',q.slipped?'De twee paren liepen uit de pas':q.outside?'Uitkomst valt buiten de kaart':'De microfoons zijn het niet eens');
+ else say(q.status,q.n,W[q.status],[side(q.x,'rechts','links'),side(q.y,'hoog','laag')].filter(Boolean).join(', ')||'midden','De vier schelen '+mm(q.residual)+' mm'+(q.clipped?', overbelast':''));
+ const ok=t.ready&&!dead.length;$('ready').className=ok?'':'wait';$('ready').textContent=t.link==='opname'?'Opname van eerder':ok?'Klaar voor het volgende schot':!on||dead.length?'Niet klaar':'Even wachten';
+ const n=k=>list.filter(v=>v.status===k).length;$('count').textContent=dead.length?'LET OP: geen signaal van '+dead.join(', '):`Kaart ${t.card}: ${list.length} gehoord, ${n('good')} goed, ${n('fair')} matig, ${n('bad')} onduidelijk`;
+ draw(list);setTimeout(tick,250)}tick();
+</script></html>

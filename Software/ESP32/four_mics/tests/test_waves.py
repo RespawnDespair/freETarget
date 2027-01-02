@@ -1,0 +1,161 @@
+"""uv run --with numpy python tests/test_waves.py   Runs the real sketch on the computer and works out what it sends."""
+import json, math, subprocess, sys, tempfile, unittest
+from pathlib import Path
+import numpy as np
+HERE = Path(__file__).resolve().parent
+sys.path.insert(0, str(HERE.parent))
+import waves
+
+TMP = tempfile.TemporaryDirectory(); HOST = Path(TMP.name) / 'host'
+subprocess.run(['c++', '-std=c++17', '-O2', '-Wall', '-Wno-unused', '-I', HERE / 'stub', '-o', HOST, HERE / 'host.cpp'], check=True)
+RATE, SET = 48000, waves.DEFAULTS
+
+def bang(t, tone=5000., rise=3e-5, decay=4e-4):     # a blow that starts at 0, and that the microphone can follow
+    f = np.fft.rfftfreq(len(t), t[1] - t[0]); s = np.where(t > 0, (1 - np.exp(-t.clip(0) / rise)) * np.exp(-t.clip(0) / decay) * np.sin(2 * np.pi * tone * t), 0)
+    return np.fft.irfft(np.fft.rfft(s) / np.sqrt(1 + (f / 15000) ** 8), len(t))
+
+def sound(at, seconds, loud=.5, blast=0., noise=3e-5, seed=1, tones=(5000,) * 4, dead=(), settings=SET):
+    """Four microphones on the frame; at: [(moment, x, y)]. loud: part of full scale at 130 mm."""
+    n = int(seconds * RATE); out = np.random.default_rng(seed).normal(0, noise, (n, 4)); up = 16
+    def put(m, moment, size, tone, decay=4e-4):
+        i = int(moment * RATE) - 48; k = 960
+        t = i / RATE - moment + np.arange(k * up) / RATE / up
+        out[i:i + k, m] += size * bang(t, tone, decay=decay)[::up]
+    for moment, x, y in at:
+        for m, r in enumerate(waves.ranges(settings, x, y)):
+            put(m, moment + r / waves.speed(settings) / 1e6, loud * 130 / r, tones[m])
+            if blast: put(m, moment - .03 + .0001 * m, blast, 900, 3e-3)       # from the shooter, 30 ms before
+    out = np.clip(out, -1, 1 - 2 ** -23)
+    out[:, list(dead)] = 0
+    return (out * 2 ** 23).astype(np.int32)
+
+def board(s, late=0, *more):
+    f = Path(TMP.name) / 'sound'; f.write_bytes(s.tobytes())
+    r = waves.Reader(); got = []
+    text = subprocess.run([HOST, f, str(late), *map(str, more)], capture_output=True, text=True, check=True).stdout
+    for line in text.splitlines():
+        e = r.feed(line)
+        if e: got.append(e)
+    return got
+
+def shots(got): return [e[1] for e in got if e[0] == 'shot']
+
+class Waves(unittest.TestCase):
+    def near(self, r, x, y, mm): self.assertLess(math.dist((r['x'], r['y']), (x, y)), mm, r)
+
+    def test_place_both_ways(self):
+        for late in (0, 1, 7, 333, -5):
+            for x, y in ((0, 0), (40, 25), (-55, 60), (10, -62)):
+                with self.subTest(late=late, x=x, y=y):
+                    got = shots(board(sound([(1.2, x, y)], 3.0), late)); self.assertEqual(len(got), 1)
+                    a = waves.analyse(got[0], SET)
+                    self.near(a['slide'], x, y, 1); self.near(a['threshold'], x, y, 2.5)
+                    self.assertEqual(a['slide']['status'], 'good')
+
+    def test_second_pair_is_not_a_sample_off(self):
+        # one sample is 7 mm: with the offset left out this shot lands elsewhere
+        raw = shots(board(sound([(1.2, 20, 20)], 3.0), 3))[0]
+        raw = dict(raw, wave=[w[:-3] if i < 2 else w[3:] for i, w in enumerate(raw['wave'])])
+        r = waves.analyse(raw, SET)['slide']; self.assertGreater(math.dist((r['x'], r['y']), (20, 20)) + r['residual'], 5)
+
+    def test_sliding_is_better_in_noise(self):
+        rng, off = np.random.default_rng(4), []
+        for k in range(12):
+            x, y = rng.uniform(-60, 60, 2); a = waves.analyse(shots(board(sound([(1.2, x, y)], 3.0, noise=.005, seed=k)))[0], SET)
+            off.append([math.dist((a[w]['x'], a[w]['y']), (x, y)) for w in ('slide', 'threshold')])
+        slide, threshold = np.sqrt((np.array(off) ** 2).mean(0)); self.assertLess(slide, .5); self.assertLess(slide, threshold / 1.5)
+
+    def test_offset_is_found(self):
+        for late in (0, 3, -4, 500):
+            f = Path(TMP.name) / 'sound'; f.write_bytes(sound([], 3).tobytes())
+            text = subprocess.run([HOST, f, str(late)], capture_output=True, text=True).stdout
+            self.assertEqual(next(l for l in text.splitlines() if l.startswith('LEVEL')).split()[-1], str(-late))
+
+    def test_every_place_is_found(self):
+        for put in (SET, dict(SET, distance=[118., 131., 125., 140.])):
+            for x in range(-70, 71, 14):
+                for y in range(-70, 71, 14):
+                    r = waves.locate(put, [d + 17 for d in waves.ranges(put, x, y)]); self.near(r, x, y, .05); self.assertLess(r['residual'], .02)
+
+    def test_blast_before_the_impact(self):
+        a = waves.analyse(shots(board(sound([(1.2, 30, -40)], 3.0, blast=.15)))[0], SET)
+        self.near(a['slide'], 30, -40, 1.5); self.near(a['threshold'], 30, -40, 3); self.assertGreater(a['t_ms'], 25)
+
+    def test_card_that_rings_on(self):               # a tap on the card is loudest some ms after it began
+        s = sum(sound([(1.2 + .0008 * k, 30, -40)], 3.0, loud=.1 + .07 * k) // 2 for k in range(7))
+        a = waves.analyse(shots(board(s))[0], SET); self.near(a['slide'], 30, -40, 1.5); self.near(a['threshold'], 30, -40, 3)
+
+    def test_overloaded(self):
+        got = shots(board(sound([(1.2, 30, -40)], 3.0, loud=3)))[0]; a = waves.analyse(got, SET)
+        self.assertTrue(all(c > 0 for c in a['clipped'])); self.near(a['slide'], 30, -40, 2); self.near(a['threshold'], 30, -40, 3)
+
+    def test_two_shots_and_levels(self):
+        got = board(sound([(1.2, 30, 0), (6.4, -30, 0)], 8.5)); s = shots(got)
+        self.assertEqual([round(waves.analyse(v, SET)['slide']['x'], -1) for v in s], [30, -30])
+        level = [e[1] for e in got if e[0] == 'level']; self.assertGreater(len(level), 2); self.assertTrue(all(v is not None for v in level[0]['db']))
+
+    def test_no_silent_level_after_a_shot(self):
+        got = board(sound([(1.3 + 2.3 * k, 20, 0) for k in range(4)], 11.0)); self.assertEqual(len(shots(got)), 4)
+        self.assertEqual([e[1]['db'] for e in got if e[0] == 'level' and None in e[1]['db']], [])
+
+    def test_silent_wires(self):
+        got = board(sound([], 4, dead=(1, 2))); level = [e[1] for e in got if e[0] == 'level'][-1]
+        self.assertEqual([v is None for v in level['db']], [False, True, True, False]); self.assertTrue(level['synced'])
+        got = board(sound([], 4, dead=(0, 1))); self.assertFalse([e[1] for e in got if e[0] == 'level'][-1]['synced'])
+
+    def test_wind_does_not_trigger(self):
+        s = sound([], 4); t = np.arange(len(s)) / RATE
+        s += (.1 * np.sin(2 * np.pi * 60 * t) * 2 ** 23).astype(np.int32)[:, None]; self.assertEqual(shots(board(s)), [])
+
+    def test_lost_block_is_reported(self):
+        got = board(sound([(3.0, 30, 0)], 6), 2, int(2.5 * RATE)); s = shots(got)[0]
+        self.assertIn(('slipped', s['nr']), got)
+
+    def test_damaged_line(self):
+        r = waves.Reader(); s = sound([(1.2, 0, 0)], 3.0); f = Path(TMP.name) / 'sound'; f.write_bytes(s.tobytes())
+        lines = subprocess.run([HOST, f, '0'], capture_output=True, text=True).stdout.splitlines()
+        k = next(i for i, l in enumerate(lines) if l.startswith('SHOT')) + 9; lines[k] = lines[k][:-1] + ('0' if lines[k][-1] != '0' else '1')
+        got = [e for e in map(r.feed, lines) if e]; self.assertEqual(shots(got), []); self.assertIn(('damaged', 1), got)
+
+    def test_places_and_distances(self):
+        put = dict(SET, places='WSEN', distance=[118., 131., 125., 140.])
+        a = waves.analyse(shots(board(sound([(1.2, -25, 45)], 3.0, settings=put)))[0], put); self.near(a['slide'], -25, 45, 1)
+
+    def test_who_was_first(self):
+        x, y = waves.mics(SET)[2][:2]
+        a = waves.analyse(shots(board(sound([(1.2, x * 1.5, y * 1.5)], 3.0)))[0], SET); self.assertEqual(a['first'], 2); self.assertEqual(a['slide']['status'], 'bad')
+
+    def test_cards_are_kept_apart(self):
+        raw = shots(board(sound([(1.2, 30, -12)], 3.0)))[0]; file = Path(TMP.name) / 'session.jsonl'; waves.session = file; waves.shots.clear(); waves.state['card'] = 1
+        self.addCleanup(lambda: (waves.shots.clear(), setattr(waves, 'session', None), waves.state.update(card=1)))
+        for _ in range(2): waves.keep(dict(raw))
+        waves.new_card(); waves.new_card()                  # twice without a shot is still one new card
+        waves.keep(dict(raw))
+        rows = [json.loads(l) for l in file.read_text().splitlines()]; kept = [r for r in rows if 'wave' in r]
+        self.assertEqual([(r['card'], r['n']) for r in kept], [(1, 1), (1, 2), (2, 1)])
+        self.assertEqual(kept[2]['wave'], raw['wave'])          # everything that was heard, for later
+        s = waves.brief(); self.assertEqual([(v['card'], v['n'], v['status']) for v in s['shots']], [(1, 1, 'good'), (1, 2, 'good'), (2, 1, 'good')])
+        self.assertLess(math.dist((s['shots'][2]['x'], s['shots'][2]['y']), (30, -12)), 2.5)
+        waves.shots.clear(); waves.state['card'] = 1; waves.replay(file); self.assertEqual([(v['card'], v['n']) for v in waves.brief()['shots']], [(1, 1), (1, 2), (2, 1)])
+
+    def test_shot_is_saved_even_when_it_can_not_be_worked_out(self):
+        file = Path(TMP.name) / 'broken.jsonl'; waves.session = file; self.addCleanup(lambda: (waves.shots.clear(), waves.lost.clear(), setattr(waves, 'session', None)))
+        raw = dict(nr=1, rate=RATE, before=960, wave=[[0] * 10] * 4); waves.keep(raw)
+        self.assertEqual(json.loads(file.read_text().splitlines()[0])['wave'], raw['wave']); self.assertIn('opgeslagen', waves.state['note'])
+
+    def test_damaged_shot_takes_a_number(self):
+        raw = shots(board(sound([(1.2, 30, -12)], 3.0)))[0]; waves.session = Path(TMP.name) / 'damaged.jsonl'
+        self.addCleanup(lambda: (waves.shots.clear(), waves.lost.clear(), setattr(waves, 'session', None), waves.state.update(card=1, note='')))
+        waves.shots.clear(); waves.lost.clear(); waves.keep(dict(raw)); waves.damaged(); waves.keep(dict(raw)); self.assertEqual([v['n'] for v in waves.brief()['shots']], [1, 3])
+
+    def test_spoken_words(self):
+        self.assertEqual(waves.words(dict(n=3, status='good', x=12.4, y=-5.2)), 'Schot 3, goed. 12 rechts, 5 laag')
+        self.assertEqual(waves.words(dict(n=4, status='fair', x=.2, y=.3)), 'Schot 4, matig. midden')
+        self.assertEqual(waves.words(dict(n=5, status='bad', x=70, y=90)), 'Schot 5 gehoord, plek onduidelijk')
+
+    def test_settings_are_checked(self):
+        self.assertEqual(waves.checked(dict(SET, temp='7'))['temp'], 7.0)
+        for wrong in ({'places': 'NNES'}, {'distance': [1, 2, 3]}, {'distance': [130, 130, 130, 'x']}, {'temp': 400}):
+            with self.assertRaises(ValueError): waves.checked(dict(SET, **wrong))
+
+if __name__ == '__main__': unittest.main()

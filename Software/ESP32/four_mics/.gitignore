@@ -1,0 +1,4 @@
+build/
+sessions/
+settings.json
+__pycache__/

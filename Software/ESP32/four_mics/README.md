@@ -1,0 +1,64 @@
+# four_mics
+
+Can four INMP441 find the place of a shot? Records all four at the same time and works out the place in two ways, to compare
+with the hole in the card. Wiring: [wiring.svg](wiring.svg) (in Dutch; the table below is the same).
+
+| Microphone | Place | SCK | WS | SD | L/R | VDD | GND |
+|---|---|---|---|---|---|---|---|
+| 1 | north, top left | 15 | 16 | 17 | GND | 3V3 | GND |
+| 2 | east, top right | 15 | 16 | 17 | 3V3 | 3V3 | GND |
+| 3 | south, bottom right | 15 | 16 | 18 | GND | 3V3 | GND |
+| 4 | west, bottom left | 15 | 16 | 18 | 3V3 | 3V3 | GND |
+
+Never on 5 V. Seen from the front.
+
+`./start.sh` puts the sketch on the board and opens the page at http://localhost:8766. It replaces the target firmware, not the cards
+and settings on the board. The phone page does not work meanwhile. Every shot is kept in `sessions/`. To look at one again:
+`uv run --with numpy python waves.py sessions/x.jsonl`.
+
+1. The page shows the level of all four. "Geen signaal" means that a wire is wrong.
+2. Tap next to each microphone: it has to be the first.
+3. Fill in the distance from the centre to the sound hole of each, and the temperature.
+4. Open http://localhost:8766/screen and press F11 or the green button: a large screen to read from where you shoot. It shows the
+   number, whether the shot was heard and where it is; on a Mac a Dutch voice says it too (`waves.py ... --quiet` is silent).
+5. Shoot when it says "Klaar voor het volgende schot". Number the holes on the card.
+6. Press N for a fresh card. The shots of each card are numbered from 1, and the recordings keep the card and the number.
+
+## The two ways
+
+- **Threshold:** the moment the impact passes a tenth of its peak, worked out between two samples.
+- **Slide:** the first half millisecond of one microphone is slid along that of another until they fit.
+
+Root mean square error on simulated shots, ten places each. A real impact is less tidy:
+
+| | Threshold | Slide |
+|---|---|---|
+| clean | 0.0 mm | 0.0 mm |
+| noise, 40 dB under the impact | 0.4 mm | 0.1 mm |
+| three times too loud for the microphone | 2.7 mm | 0.1 mm |
+| every microphone hears another tone | 0.2 mm | 6.6 mm |
+
+In the last case the four still agreed to 0.1 mm. So agreement does not prove that the place is right: only the hole does.
+
+## The two pairs
+
+One I2S input of the ESP32-S3 takes two microphones. The second input runs on the clock of the first, but may start a few samples
+later, and one sample is 7 mm. So the board lets both listen to the wire of 1 and 2 for a moment, at the start and after every shot,
+and compares. It says so when they slipped.
+
+## The clock wires
+
+SCK and WS go to all four microphones. At the normal output strength of the ESP32-S3 the edges were too slow for that: two of the four
+gave noise. At the strongest (`GPIO_DRIVE_CAP_3`) all four were clean, with wires on a breadboard.
+
+## State
+
+Runs on a board with four INMP441 on the test frame (2 January 2027). In silence all four read the same within 1 dB, without false shots.
+
+Fifteen taps with a pen on the card, compared with marks read from a photo: with the threshold the median error was 1.1 mm and eleven were
+within 2 mm. Three were 2.9, 4.4 and 5.2 mm off; the pen ran dry around the last two, so those marks may be wrong. One tap failed: the pen
+bounced and hit harder 10 ms later. Sliding did worse, with a median of 2.7 mm and 11.4 mm at most.
+
+Not yet shot at. The taps came to 118 dB and the microphone stops at 120 dB, so a pellet may overload it.
+
+Tests: `uv run --with numpy python tests/test_waves.py` runs the real sketch on simulated sound.
