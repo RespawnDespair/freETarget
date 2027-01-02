@@ -153,7 +153,7 @@ class Reader:
         elif self.head: self.data.append(line)
         elif line: return 'text', line
 
-shots, state, lock = [], dict(link='zoeken', level=None, note='', card=1, soft=0, busy=False, free=0.), threading.RLock()
+shots, state, lock = [], dict(link='zoeken', level=None, note='', card=1, soft=0, wires=0, wire='', busy=False, free=0.), threading.RLock()
 session, speech, taps = None, queue.Queue(), False
 settings = dict(DEFAULTS)
 
@@ -178,7 +178,7 @@ def keep(raw):                                       # first save what was heard
     wrong = disturbance(raw)
     if wrong:
         save(dict(raw, time=time.strftime('%H:%M:%S'), card=state['card'], disturbance=wrong)); names = ' en '.join(NAME[settings['places'][m]] for m in wrong)
-        state['note'] = 'Storing bij %s, telt niet mee. Beweegt er een draad?' % names; speech.put('Storing bij %s, telt niet mee' % names); print('disturbance', wrong, flush=True); return
+        state.update(wires=state['wires'] + 1, wire=names); speech.put('Storing bij %s, telt niet mee' % names); print('disturbance', wrong, flush=True); return
     if soft(raw) and not taps:
         state['soft'] += 1; save(dict(raw, time=time.strftime('%H:%M:%S'), card=state['card'], soft=True)); print('softer than a shot, kept but not counted', flush=True); return
     with lock: raw.update(time=time.strftime('%H:%M:%S'), card=state['card'], n=number(state['card']))
@@ -194,7 +194,7 @@ def damaged():                                       # it did make a hole, so it
 
 def new_card():
     with lock:
-        state.update(note='', soft=0)
+        state.update(note='', soft=0, wires=0)
         if not any(r['card'] == state['card'] for r, _ in shots) and state['card'] not in lost: return
         state['card'] += 1; save(dict(card=state['card']))
     speech.put('Kaart %d' % state['card'])
@@ -251,9 +251,10 @@ def replay(name):
         if 'settings' in row: settings = checked(row['settings'])
         elif 'slipped' in row and shots: shots[-1][0]['slipped'] = shots[-1][1]['slipped'] = True
         elif row.get('soft'): state['soft'] += 1
+        elif row.get('disturbance'): state.update(wires=state['wires'] + 1, wire=' en '.join(NAME[settings['places'][m]] for m in row['disturbance']))
         elif 'wave' in row and not disturbance(row): add(row)
         elif 'damaged' in row: lost[row['card']] = row['damaged']
-        elif 'card' in row: state.update(card=row['card'], soft=0)
+        elif 'card' in row: state.update(card=row['card'], soft=0, wires=0)
 
 class Web(http.server.BaseHTTPRequestHandler):
     def reply(self, body, kind='application/json', code=200):

@@ -76,6 +76,10 @@ the four disagree by more than 1.5 mm, each microphone in turn is put one wave l
 exactly one of them. That gives 1.6 mm, and the shot stays orange. It was made on this one shot; the 22 others never fit better that way.
 Two shots without a pellet came to 112.3 and 114.5 dB at the softest microphone, and got no number.
 
+The sixth series, six shots up to 60 mm from the middle: 1.3, 0.3, 0.2 and 0.2 mm, and one of 2.8 mm where the nearest microphone was again a
+wave too early. Left alone that one had been 19 mm off, so the correction, made on the series before, also worked on a new shot. The other
+one, a ricochet, gave a place beside the card and left only torn holes, some pushed through from behind: nothing to compare it with. It was red.
+
 A sound that stays under 118 dB at one of the four is kept in `sessions/` but gets no number: 18 shots gave at least 119.1 dB everywhere,
 hanging a card and writing on it at most 114.5. So start with `--taps` to try it with a pen. All shots were with one rifle and one kind of
 card; a softer shot elsewhere could be passed over, and the screen counts what it left out.
@@ -84,6 +88,6 @@ Not solved: in the second series three shots landed close together in the black 
 was some 8 mm off while the four agreed. The card may have been torn there already. The holes were not numbered.
 
 Afterwards the one level became five, of which the middle is taken, because one fixed level had little room. That was done on these shots
-too. The first, third, fourth and fifth series are in `tests/shots_20270102*.npz`.
+too. The first, third, fourth, fifth and sixth series are in `tests/shots_20270102*.npz`.
 
 Tests: `uv run --with numpy python tests/test_waves.py` runs the real sketch on simulated sound.

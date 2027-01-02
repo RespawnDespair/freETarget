@@ -154,6 +154,14 @@ class Waves(unittest.TestCase):
                 a = waves.analyse(r, put); self.near(a['threshold'], x, y, 2); self.assertEqual(a['moved'], moved)
                 self.assertEqual(a['threshold']['status'], 'good' if moved is None else 'fair')      # put right, so not certain
 
+    def test_far_from_the_middle(self):    # the sixth series; the second shot left no clean hole, the last sound was a knock at W
+        d = np.load(HERE / 'shots_20270102e.npz'); put = dict(SET, z=8.5, temp=4., card=[-.4, 2.6])
+        raw = [dict(nr=i + 1, rate=RATE, before=960, wave=w.tolist()) for i, w in enumerate(d['wave'])]
+        self.assertEqual([waves.disturbance(r) for r in raw], [[]] * 6 + [[3]])
+        for i, mm, status, moved in ((0, 2, 'good', None), (2, 3, 'fair', 2), (3, 1, 'good', None), (4, 1, 'good', None), (5, 1, 'good', None)):
+            with self.subTest(shot=i + 1): a = waves.analyse(raw[i], put); self.near(a['threshold'], *d['hole'][i], mm); self.assertEqual((a['threshold']['status'], a['moved']), (status, moved))
+        self.assertEqual(waves.analyse(raw[1], put)['threshold']['status'], 'bad')
+
     def test_good_shots_are_left_alone(self):
         for name in ('', 'b', 'c'):
             for i, w in enumerate(np.load(HERE / f'shots_20270102{name}.npz')['wave']):
@@ -184,6 +192,8 @@ class Waves(unittest.TestCase):
         for w in d['wave'][1:3]: waves.keep(dict(nr=1, rate=RATE, before=960, wave=w.tolist()))
         self.assertEqual([v['n'] for v in waves.brief()['shots']], [1]); rows = [json.loads(l) for l in waves.session.read_text().splitlines()]
         self.assertEqual([r.get('n') for r in rows], [None, 1]); self.assertEqual(rows[0]['disturbance'], [2, 3])
+        self.assertEqual((waves.state['note'], waves.state['wires'], waves.state['wire']), ('', 1, 'zuid en west'))      # the shot stays on the screen
+        file = waves.session; waves.new_card(); self.assertEqual(waves.state['wires'], 0); waves.session = None; waves.replay(file); self.assertEqual(waves.state['wires'], 0)
 
     def test_cards_are_kept_apart(self):
         raw = shots(board(sound([(1.2, 30, -12)], 3.0, loud=3)))[0]; file = Path(TMP.name) / 'session.jsonl'; waves.session = file; waves.shots.clear(); waves.state['card'] = 1
