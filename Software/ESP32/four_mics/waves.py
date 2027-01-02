@@ -1,7 +1,8 @@
 """Reads four_mics over serial, works out the place of each shot in two ways, and shows it at http://localhost:8766
 A large screen to read from where you shoot is at http://localhost:8766/screen
 
-waves.py <serial port | sessions/x.jsonl> [web port] [--quiet]      --quiet: does not say the shots (only a Mac does)
+waves.py <serial port | sessions/x.jsonl> [web port] [--quiet] [--taps]
+  --quiet: does not say the shots (only a Mac does)   --taps: softer sounds count too, to try it with a pen
 
 threshold: per microphone the moment the impact passes a tenth of its peak, worked out between two samples. A pellet overloads all four,
            and some 5 ms of softer sound comes before it: then it is the first time the wave goes down past about half of the full
@@ -21,6 +22,7 @@ NAME = dict(N='noord', E='oost', S='zuid', W='west')
 UP = 16                                              # points between two samples
 GOOD, FAIR = 1.5, 4.0                                # mm that the four may disagree, as in shot_analysis.py
 OPENING = 75.0
+SHOT = 118.                                          # dB at the softest of the four: 18 shots gave 119.1 or more, hanging a card 114.5
 
 def speed(s): return (331.3 + .606 * s['temp']) / 1000   # mm per microsecond
 def mics(s): return [(CORNER[p][0] * d / math.sqrt(2) - s['card'][0], CORNER[p][1] * d / math.sqrt(2) - s['card'][1], s['z']) for p, d in zip(s['places'], s['distance'])]
@@ -66,10 +68,22 @@ def overloaded(x, s, c, other):                      # the start at each microph
         if not below.any(1).all(): continue
         i = np.maximum(below.argmax(1), 1); m = np.arange(4); t = i - (x[m, i] + level * 32768) / np.minimum(x[m, i] - x[m, i - 1], -1e-9)
         found.append((locate(s, t * c), t))
-    if not found: return other
+    if not found: return other, None
     agree = [f for f in found if f[0]['residual'] <= FAIR] or [min(found, key=lambda f: f[0]['residual'])]
     x0, y0 = (np.median([f[0][k] for f in agree]) for k in 'xy')
-    return min(agree, key=lambda f: math.hypot(f[0]['x'] - x0, f[0]['y'] - y0))[1]
+    best, t = min(agree, key=lambda f: math.hypot(f[0]['x'] - x0, f[0]['y'] - y0))
+    if best['residual'] <= GOOD: return t, None
+    # One microphone can take a loud wave just before the impact. Its next wave counts only if that makes the four agree, and for one
+    # microphone only: with more freedom some wrong place nearly always fits.
+    below = x < -.45 * 32768; later = []
+    if not below.any(1).all(): return t, None
+    for m in range(4):
+        i = np.flatnonzero(below[m, 1:] & ~below[m, :-1]) + 1; i = i[i > below[m].argmax()]
+        if len(i): u = below.argmax(1).astype(float); u[m] = i[0]; later.append((locate(s, u * c)['residual'], m, u))
+    later = [v for v in later if v[0] <= GOOD]
+    return (later[0][2], later[0][1]) if len(later) == 1 else (t, None)
+
+def soft(raw): return 20 * math.log10(max(1, min(max(max(v), -min(v)) for v in raw['wave'])) / 32768) + 120 < SHOT
 
 def analyse(raw, s):
     rate, ms = raw['rate'], raw['rate'] / 1000
@@ -89,7 +103,8 @@ def analyse(raw, s):
         i = lo + int((size[m, lo:hi] > level).argmax()); b, c = size[m, i - 1], size[m, i]
         times.append((i - (c - level) / max(c - b, 1e-9)) if c > b else float(i))
     times = np.array(times); c = speed(s) * 1e6 / rate / UP
-    if pellet: times = overloaded(fine[:, lo:hi], s, c, times - lo) + lo
+    moved = None                                     # the microphone that was put a wave later
+    if pellet: times, moved = overloaded(fine[:, lo:hi], s, c, times - lo); times = times + lo
     long, reach, before = int(.5 * ms * UP), int(.12 * ms * UP), int(.15 * ms * UP)
     gap, like = np.zeros((4, 4)), []
     for m in range(4):
@@ -108,8 +123,9 @@ def analyse(raw, s):
     ways = {}
     for name, t in (('threshold', times), ('slide', slid)):
         t = t - t.min(); ways[name] = dict(verdict(locate(s, t * c)), us=[round(float(v) / rate / UP * 1e6, 1) for v in t])
+    if moved is not None and ways['threshold']['status'] == 'good': ways['threshold']['status'] = 'fair'
     pick = times if min(like) < .6 else slid
-    return dict(ways, like=round(min(like), 2), first=int(np.argmin(pick)), t_ms=round((a + times.min() / UP - raw['before']) / ms, 2),
+    return dict(ways, moved=moved, like=round(min(like), 2), first=int(np.argmin(pick)), t_ms=round((a + times.min() / UP - raw['before']) / ms, 2),
                 at=[round((a + v / UP - raw['before']) / ms, 4) for v in times],
                 peak=[round(float(20 * np.log10(max(np.abs(v[a:a + int(6 * ms)]).max(), 1) / 32768) + 120), 1) for v in whole],
                 clipped=[int((np.abs(v) >= 32767).sum()) for v in whole])
@@ -137,8 +153,8 @@ class Reader:
         elif self.head: self.data.append(line)
         elif line: return 'text', line
 
-shots, state, lock = [], dict(link='zoeken', level=None, note='', card=1, busy=False, free=0.), threading.RLock()
-session, speech = None, queue.Queue()
+shots, state, lock = [], dict(link='zoeken', level=None, note='', card=1, soft=0, busy=False, free=0.), threading.RLock()
+session, speech, taps = None, queue.Queue(), False
 settings = dict(DEFAULTS)
 
 def show(raw):                                       # what the page needs: the 6 ms around the impact, in percent
@@ -163,6 +179,8 @@ def keep(raw):                                       # first save what was heard
     if wrong:
         save(dict(raw, time=time.strftime('%H:%M:%S'), card=state['card'], disturbance=wrong)); names = ' en '.join(NAME[settings['places'][m]] for m in wrong)
         state['note'] = 'Storing bij %s, telt niet mee. Beweegt er een draad?' % names; speech.put('Storing bij %s, telt niet mee' % names); print('disturbance', wrong, flush=True); return
+    if soft(raw) and not taps:
+        state['soft'] += 1; save(dict(raw, time=time.strftime('%H:%M:%S'), card=state['card'], soft=True)); print('softer than a shot, kept but not counted', flush=True); return
     with lock: raw.update(time=time.strftime('%H:%M:%S'), card=state['card'], n=number(state['card']))
     save(raw)
     try: add(raw); state['note'] = ''; speech.put(words(brief()['shots'][-1]))
@@ -176,6 +194,7 @@ def damaged():                                       # it did make a hole, so it
 
 def new_card():
     with lock:
+        state.update(note='', soft=0)
         if not any(r['card'] == state['card'] for r, _ in shots) and state['card'] not in lost: return
         state['card'] += 1; save(dict(card=state['card']))
     speech.put('Kaart %d' % state['card'])
@@ -231,9 +250,10 @@ def replay(name):
         row = json.loads(line)
         if 'settings' in row: settings = checked(row['settings'])
         elif 'slipped' in row and shots: shots[-1][0]['slipped'] = shots[-1][1]['slipped'] = True
+        elif row.get('soft'): state['soft'] += 1
         elif 'wave' in row and not disturbance(row): add(row)
         elif 'damaged' in row: lost[row['card']] = row['damaged']
-        elif 'card' in row: state['card'] = row['card']
+        elif 'card' in row: state.update(card=row['card'], soft=0)
 
 class Web(http.server.BaseHTTPRequestHandler):
     def reply(self, body, kind='application/json', code=200):
@@ -261,7 +281,7 @@ class Web(http.server.BaseHTTPRequestHandler):
     def log_message(self, *a): pass
 
 if __name__ == '__main__':
-    loud = '--quiet' not in sys.argv and shutil.which('say'); sys.argv = [v for v in sys.argv if v != '--quiet']
+    loud = '--quiet' not in sys.argv and shutil.which('say'); taps = '--taps' in sys.argv; sys.argv = [v for v in sys.argv if v not in ('--quiet', '--taps')]
     if sys.argv[1].endswith('.jsonl'): replay(sys.argv[1])
     else:
         if (HERE / 'settings.json').exists(): settings = checked(json.loads((HERE / 'settings.json').read_text()))

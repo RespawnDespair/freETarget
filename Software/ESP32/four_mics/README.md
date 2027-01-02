@@ -67,10 +67,23 @@ all the same way, because the card hangs 2.6 mm above the middle between the mic
 0.3 to 0.6 mm (each with the shift of the other four: 0.5 mm at most). The speed of sound was taken at 5 degrees; it was 4 in
 the shed. At 20 degrees the error after the shift is 1.0 mm instead of 0.3 mm (root mean square), so fill in the temperature.
 
+The fourth series, with the numbers written beside the holes and the same middle of the card: 0.8, 0.4, 2.9, 0.4 and 0.5 mm. The last two
+holes were 3 mm apart. The one of 2.9 mm went 8 mm beside a fresh hole.
+
+The fifth series, five shots spread out to 60 mm from the middle: 1.4, 0.8, 0.6 and 1.1 mm, and one that was 17 mm off. There the wave just
+before the impact was loud at the nearest microphone and was taken for the start; the four disagreed by 2.5 mm, so it was orange. Now, when
+the four disagree by more than 1.5 mm, each microphone in turn is put one wave later, and that counts only if it makes the four agree for
+exactly one of them. That gives 1.6 mm, and the shot stays orange. It was made on this one shot; the 22 others never fit better that way.
+Two shots without a pellet came to 112.3 and 114.5 dB at the softest microphone, and got no number.
+
+A sound that stays under 118 dB at one of the four is kept in `sessions/` but gets no number: 18 shots gave at least 119.1 dB everywhere,
+hanging a card and writing on it at most 114.5. So start with `--taps` to try it with a pen. All shots were with one rifle and one kind of
+card; a softer shot elsewhere could be passed over, and the screen counts what it left out.
+
 Not solved: in the second series three shots landed close together in the black and one of the holes belongs to no measured place, so one
 was some 8 mm off while the four agreed. The card may have been torn there already. The holes were not numbered.
 
 Afterwards the one level became five, of which the middle is taken, because one fixed level had little room. That was done on these shots
-too. The first and the third series are in `tests/shots_20270102*.npz`.
+too. The first, third, fourth and fifth series are in `tests/shots_20270102*.npz`.
 
 Tests: `uv run --with numpy python tests/test_waves.py` runs the real sketch on simulated sound.

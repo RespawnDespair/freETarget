@@ -33,6 +33,6 @@ async function tick(){let s;try{s=await(await fetch('/state')).json()}catch{say(
  else if(q.status==='bad'||q.slipped)say('bad',q.n,W.bad,'plek onduidelijk',q.slipped?'De twee paren liepen uit de pas':q.outside?'Uitkomst valt buiten de kaart':'De microfoons zijn het niet eens');
  else say(q.status,q.n,W[q.status],[side(q.x,'rechts','links'),side(q.y,'hoog','laag')].filter(Boolean).join(', ')||'midden','De vier schelen '+mm(q.residual)+' mm'+(q.clipped?', overbelast':''));
  const ok=t.ready&&!dead.length;$('ready').className=ok?'':'wait';$('ready').textContent=t.link==='opname'?'Opname van eerder':ok?'Klaar voor het volgende schot':!on||dead.length?'Niet klaar':'Even wachten';
- const n=k=>list.filter(v=>v.status===k).length;$('count').textContent=dead.length?'LET OP: geen signaal van '+dead.join(', '):`Kaart ${t.card}: ${list.length} gehoord, ${n('good')} goed, ${n('fair')} matig, ${n('bad')} onduidelijk`;
+ const n=k=>list.filter(v=>v.status===k).length;$('count').textContent=dead.length?'LET OP: geen signaal van '+dead.join(', '):`Kaart ${t.card}: ${list.length} gehoord, ${n('good')} goed, ${n('fair')} matig, ${n('bad')} onduidelijk`+(t.soft?`, ${t.soft} te zacht voor een schot`:'');
  draw(list);setTimeout(tick,250)}tick();
 </script></html>
