@@ -1,0 +1,13 @@
+<!doctype html><meta charset="utf-8"><link rel="icon" href="data:,"><title>Teaser render</title>
+<style>
+@font-face{font-family:"IBM Plex Sans";font-weight:400;src:url(../render/node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-400-normal.woff2)}
+@font-face{font-family:"IBM Plex Sans";font-weight:500;src:url(../render/node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-500-normal.woff2)}
+@font-face{font-family:"IBM Plex Sans";font-weight:600;src:url(../render/node_modules/@fontsource/ibm-plex-sans/files/ibm-plex-sans-latin-600-normal.woff2)}
+@font-face{font-family:"IBM Plex Mono";font-weight:500;src:url(../render/node_modules/@fontsource/ibm-plex-mono/files/ibm-plex-mono-latin-500-normal.woff2)}
+html,body{margin:0;background:#000}canvas{display:block}
+</style><canvas id="c" width="1080" height="1350"></canvas>
+<script type="importmap">{"imports":{"three":"../render/node_modules/three/build/three.module.js","three/addons/":"../render/node_modules/three/examples/jsm/"}}</script>
+<script type="module">
+await Promise.all([400, 500, 600].map(w => document.fonts.load(`${w} 20px "IBM Plex Sans"`)).concat(document.fonts.load('500 20px "IBM Plex Mono"')));
+const { start } = await import('./teaser.js'); await start(document.getElementById('c').getContext('2d')); window.ready = true;
+</script>

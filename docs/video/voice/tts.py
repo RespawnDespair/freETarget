@@ -1,15 +1,16 @@
 # python3 tts.py <voice> <scene> ...        speaks the script; keeps the untouched take as sNN.raw.*
 # python3 tts.py <voice> pauses <scene> ... only redoes the pauses, without using credits
+# SCRIPT=teaser-script.md SET=-teaser TEMPO=1.17: another script, into audio/<voice>-teaser/
 # audio/s01 and s03 (George, first proof) are only a timing reference; every voice gets audio/<voice>/
 import sys,os,re,json,base64,subprocess,array,math
 from el import call
 ROOT=os.path.dirname(os.path.dirname(os.path.abspath(__file__)))+"/"; who=sys.argv[1].lower(); args=sys.argv[2:]
 only=args[0]=="pauses"; args=args[1:] if only else args
-STRETCH=1/1.1; SENTENCE=.12; PARAGRAPH=.45      # extra silence in seconds; the v4 model has no speed setting
-LONGER={3:{"hundredth.":2.2}}      # scene: word after which the picture needs more time
-DIR=ROOT+"audio/"+who+"/"; os.makedirs(DIR,exist_ok=True)
+STRETCH=1/float(os.environ.get("TEMPO","1.1")); SENTENCE=.12; PARAGRAPH=.45      # extra silence in seconds; the v4 model has no speed setting
+LONGER={5:{"shot.":1.5}} if os.environ.get("SET") else {3:{"hundredth.":2.2}}      # scene: word after which the picture needs more time
+DIR=ROOT+"audio/"+who+os.environ.get("SET","")+"/"; os.makedirs(DIR,exist_ok=True)
 if not only: VOICE=next(v["voice_id"] for v in call("/v1/voices")["voices"] if v["name"].lower().split(" ")[0]==who)
-s=open(ROOT+"explainer-script.md").read()
+s=open(ROOT+os.environ.get("SCRIPT","explainer-script.md")).read()
 sc={int(m[1]):m[2] for m in re.finditer(r"### (\d+)\. .*?\n(.*?)(?=\n### |\n## |\Z)",s,re.S)}
 def paragraphs(n):
     out=[]
